@@ -1,0 +1,20 @@
+bench:photoproduction:
+  extends: .det_benchmark
+  stage: benchmarks
+  timeout: 2 hours
+  script:
+    - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} photoproduction
+
+collect_results:photoproduction:
+  extends: .det_benchmark
+  stage: collect
+  needs:
+    - ["bench:photoproduction"]
+  # The benchmark compares generators with data, and neither describes all of it (README.md, Findings):
+  # the job shows the benchmark result without blocking the pipeline
+  allow_failure: true
+  # Reads the benchmark job's results/ artifacts without Snakemake: in a fresh checkout the scripts are
+  # newer than results/, and Snakemake would rerun the whole benchmark here on one core.
+  script:
+    - cat results/photoproduction/summary.md
+    - python3 benchmarks/photoproduction/scripts/check.py results/photoproduction.json
