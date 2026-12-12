@@ -110,8 +110,8 @@ over the setups.
 - **EIC kinematics (no data).** At 9×130 GeV Pythia8 has a harder hadron p_T
   spectrum (2 to 2.5 times the Pythia6 rate for p_T > 1 GeV), 18% fewer K± and 24% fewer
   p, p̄. The π⁻/e⁻ ratio for Q² > 1 GeV² electrons in −1.7 < η < 1.3 and
-  0.5 < p < 2 GeV is 635 (Pythia6), 1230 (Pythia8, ePIC settings) and 714
-  (Pythia8, scale Q²). The π⁻ cross sections agree within 6%; the difference is
+  0.5 < p < 2 GeV is 635 ± 12 (Pythia6), 1230 ± 53 (Pythia8, ePIC settings) and
+  714 ± 19 (Pythia8, scale Q²). The π⁻ cross sections agree within 6%; the difference is
   in the rate of scattered electrons, which follows the DIS scale choice.
 
 Pythia6 runs unseeded, so its checks that are close to the 20% tolerance can

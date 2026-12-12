@@ -46,6 +46,8 @@ CLASS_COLOR = {"resolved": "#257de0", "elastic": "#f47230", "diffractive": "#00b
 CLASS_STYLE = {"resolved": "-", "elastic": (0, (1, 1)), "diffractive": (0, (5, 1.5)), "direct": (0, (3, 1, 1, 1)), "dis": (0, (7, 2))}
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e1e0d9"
 REFERENCE_COLOR = "#52514e"
+DATA_BAND = "#d6d4ca"  # uncertainty of the data in ratio panels
+RATIO_PRECISION = 0.5  # generator/generator ratios are drawn for bins with a smaller relative uncertainty
 
 # HERA combined sigma_red at sqrt(s) = 300 GeV (HERA_2015_I1377206, d02): Q2 bin edges of the Rivet
 # analysis without its masked bin [1.0, 1.1], and the Q2 of the data in each bin [GeV^2]
@@ -88,9 +90,9 @@ def draw(ax, hist, x=None, scale=1.0, marker="o", **style):
         ax.errorbar(edges, values, errors, marker=marker, ms=4, lw=0, elinewidth=1, **style)
         return
     ax.stairs(values, edges, lw=2, baseline=None, **style)
-    low, high = values - errors, values + errors
-    ax.fill_between(edges, np.append(low, low[-1]), np.append(high, high[-1]), step="post", alpha=0.2, lw=0,
-                    color=style.get("color"))  # fmt: skip
+    # two points per bin: a bin keeps its band when its neighbour has no value (step="post" would drop it)
+    ax.fill_between(np.repeat(edges, 2)[1:-1], np.repeat(values - errors, 2), np.repeat(values + errors, 2),
+                    alpha=0.2, lw=0, color=style.get("color"))  # fmt: skip
 
 
 def draw_data(ax, hist, label):
@@ -105,17 +107,43 @@ def ratio_axes(ax, ylabel, limits=(0.0, 2.0)):
     style_axes(ax)
 
 
-def ratio(numerator, denominator):
+def ratio(numerator, denominator, max_relative_error=None):
+    """Bin-by-bin ratio with the errors of both in quadrature; no value where the denominator is empty.
+
+    With max_relative_error, bins with an empty numerator or a less precise ratio have no value either:
+    a bin of one event has an error of 100 %, an empty one an error of 0.
+    """
+    n, d = numerator, denominator
     with np.errstate(divide="ignore", invalid="ignore"):
-        values = numerator.values / denominator.values
-        errors = values * np.hypot(numerator.errors / numerator.values, denominator.errors / denominator.values)
-    return Hist(numerator.edges, values, np.nan_to_num(errors), numerator.discrete)
+        values = n.values / d.values
+        errors = np.hypot(n.errors / d.values, n.values * d.errors / d.values**2)
+        undefined = ~(d.values > 0) | ~np.isfinite(values)
+        if max_relative_error is not None:
+            undefined |= ~(n.values > 0) | (errors > max_relative_error * np.abs(values))
+    values[undefined] = np.nan
+    errors[undefined] = np.nan
+    return Hist(n.edges, values, errors, n.discrete)
+
+
+def exact(hist):
+    """The histogram without errors: the denominator of a ratio whose own uncertainty is drawn as a band."""
+    return Hist(hist.edges, hist.values, np.zeros_like(hist.values), hist.discrete)
 
 
 def finish(figure, path, title):
     figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
     figure.savefig(path, dpi=150)
     plt.close(figure)
+
+
+def with_error(value, error):
+    """Value ± error, both to the decimals of two significant digits of the error."""
+    if not (math.isfinite(value) and math.isfinite(error)):
+        return "–"
+    if error <= 0:
+        return number(value)
+    decimals = max(0, 1 - math.floor(math.log10(error)))
+    return f"{value:.{decimals}f} ± {error:.{decimals}f}"
 
 
 def number(value, digits=3):
@@ -381,14 +409,15 @@ class Setup:
         grid = figure.add_gridspec(2, 4, height_ratios=[1.25, 1])
         ax = figure.add_subplot(grid[0, :])
         q2 = np.array(SIGMA_RED_Q2)
+        # the data's uncertainty of the mean over x: the mean relative uncertainty (fully correlated points)
+        data_error = np.array([np.mean(data[n].errors[use] / data[n].values[use]) for n, use in zip(names, measured)])
+        ax.fill_between(q2, 1 - data_error, 1 + data_error, color=DATA_BAND, lw=0, label="uncertainty of the data")
         for g, offset in zip(generators, np.linspace(0.97, 1.03, len(generators))):
             means, errors = [], []
             for i, hist in enumerate(per_bin[g]):
                 d, use = data[names[i]], measured[i]
-                r = hist.values[use] / d.values[use]
-                r_error = np.hypot(hist.errors[use], d.errors[use]) / d.values[use]
-                means.append(np.mean(r))
-                errors.append(np.sqrt(np.sum(r_error**2)) / max(len(r), 1))
+                means.append(np.mean(hist.values[use] / d.values[use]))
+                errors.append(np.sqrt(np.sum((hist.errors[use] / d.values[use]) ** 2)) / max(int(np.sum(use)), 1))
             ax.errorbar(q2 * offset, means, errors, label=self.label[g], **self.points(g))
         ax.axhline(1.0, color=INK2, lw=0.8)
         ax.axvspan(SIGMA_RED_EDGES[0][0], SIGMA_RED_EDGES[0][1], color=GRID, alpha=0.6, lw=0)
@@ -484,16 +513,16 @@ class Setup:
             for g in generators:
                 hist = self.mc[g].get(analysis, panel["name"], samples).scaled(factor)
                 draw(top, hist, label=self.label[g], marker=self.style[g]["marker"], **self.line(g))
-                r = ratio(hist, d)
+                r = ratio(hist, exact(d))
                 bottom.errorbar(d.centers, r.values, r.errors, **{**self.points(g), "ms": 3.5, "lw": 1})
                 result = compare(hist, d)
                 self.data_test(g, panel["test"], panel["title"], data_label, result)
                 cells.append(self.cell(result))
             relative = np.divide(d.errors, d.values, out=np.zeros_like(d.errors), where=d.values > 0)
             if d.discrete:
-                bottom.fill_between(d.centers, 1 - relative, 1 + relative, color=GRID, lw=0)
+                bottom.fill_between(d.centers, 1 - relative, 1 + relative, color=DATA_BAND, lw=0)
             else:
-                bottom.stairs(1 + relative, d.edges, baseline=1 - relative, fill=True, color=GRID, lw=0)
+                bottom.stairs(1 + relative, d.edges, baseline=1 - relative, fill=True, color=DATA_BAND, lw=0)
             if panel.get("log", True):
                 top.set_yscale("log")
             else:
@@ -507,7 +536,8 @@ class Setup:
                 top.legend(fontsize=7.5, frameon=False, loc=panel.get("legend", "best"))
             rows.append(f"| {panel['title'].replace('|', chr(92) + '|')} | " + " | ".join(cells) + " |")
         finish(figure, self.output / filename, f"{self.config['title']}: {title}")
-        self.figures.append((filename, caption))
+        self.figures.append((filename, caption + " Ratio panels: the bars are the statistical uncertainty of the "
+                             "generator, the band is the uncertainty of the data."))  # fmt: skip
         self.tables.append((title[0].upper() + title[1:], f"Generator against {data_label}: mean generator/data, "
                             "mean |generator/data − 1| and χ²/ndf over the bins.", self.header(generators, "distribution") + rows))  # fmt: skip
 
@@ -571,7 +601,7 @@ class Setup:
             for g in generators:
                 draw(top, hists[g], scale=1e-3, label=self.label[g], marker=self.style[g]["marker"], **self.line(g))
                 if g != first:
-                    draw(bottom, ratio(hists[g], hists[first]), marker=self.style[g]["marker"], **self.line(g))
+                    draw(bottom, ratio(hists[g], hists[first], RATIO_PRECISION), marker=self.style[g]["marker"], **self.line(g))
             if logx:
                 top.set_xscale("log")
             if logy:
@@ -587,7 +617,8 @@ class Setup:
         finish(figure, self.output / "hadrons.png",
                f"{self.config['title']}: hadronic final state for Q² < 1 GeV², {sample['y'][0]:g} < y < {sample['y'][1]:g}, W > {sample['w_min']:g} GeV")  # fmt: skip
         self.figures.append(("hadrons.png", "Charged particles and transverse energy flow of the generators for "
-                             "Q² < 1 GeV² (no data): cross sections, so the difference in σ(γp) is included."))  # fmt: skip
+                             "Q² < 1 GeV² (no data): cross sections, so the difference in σ(γp) is included. Bands: statistical "
+                             f"uncertainty; ratio bins with more than {RATIO_PRECISION:.0%} of it are not drawn."))  # fmt: skip
 
         rows = []
         for name, label in (("pt_pion_lowq2", "σ(π±) [µb]"), ("pt_kaon_lowq2", "σ(K±) [µb]"), ("pt_proton_lowq2", "σ(p, p̄) [µb]")):
@@ -624,7 +655,7 @@ class Setup:
             for g in generators:
                 draw(axes[row, 0], pions[g], scale=1e-3, label=self.label[g], **self.line(g))
                 draw(axes[row, 1], electrons[g], scale=1e-3, **self.line(g))
-                draw(axes[row, 2], ratio(pions[g], electrons[g]), **self.line(g))
+                draw(axes[row, 2], ratio(pions[g], electrons[g], RATIO_PRECISION), **self.line(g))
             axes[row, 0].set_ylabel("dσ/dp [µb/GeV]", fontsize=9)
             axes[row, 0].set_title(f"π⁻, all Q², {eta_label}", fontsize=9, color=INK2, loc="left")
             axes[row, 1].set_title(f"scattered electron, all Q², {eta_label}", fontsize=9, color=INK2, loc="left")
@@ -640,10 +671,14 @@ class Setup:
             for low, high in ((0.5, 2.0), (2.0, 5.0), (5.0, 25.0)):
                 sigma, per_electron = [], []
                 for g in generators:
-                    n_pi, _ = pions[g].integral(low, high)
-                    n_e, _ = electrons[g].integral(low, high)
-                    sigma.append(number(n_pi * 1e-3))
-                    per_electron.append(number(n_pi / n_e if n_e > 0 else None))
+                    n_pi, pi_error = pions[g].integral(low, high)
+                    n_e, e_error = electrons[g].integral(low, high)
+                    sigma.append(with_error(n_pi * 1e-3, pi_error * 1e-3))
+                    if n_e > 0:
+                        r_error = math.hypot(pi_error / n_e, n_pi * e_error / n_e**2)
+                        per_electron.append(with_error(n_pi / n_e, r_error))
+                    else:
+                        per_electron.append("–")
                 rows.append(f"| {eta_label}, {low:g} < p < {high:g} GeV | " + " | ".join(sigma + per_electron) + " |")
         for ax in axes[1]:
             ax.set_xlabel("p [GeV]", fontsize=9)
@@ -652,11 +687,12 @@ class Setup:
                f"{self.config['title']}: π⁻ background to the scattered electron, {sample['y'][0]:g} < y < {sample['y'][1]:g}, W > {sample['w_min']:g} GeV")  # fmt: skip
         self.figures.append(("electron_background.png", "Momentum spectra of π⁻ and of the scattered electron in the "
                              "electron-going and central acceptance, summed over all Q², and their ratio: the hadron "
-                             "contamination that electron identification has to suppress (generator level, no data)."))  # fmt: skip
+                             "contamination that electron identification has to suppress (generator level, no data). Bands: "
+                             f"statistical uncertainty; ratio bins with more than {RATIO_PRECISION:.0%} of it are not drawn."))  # fmt: skip
         header = ("| region | " + " | ".join(f"σ(π⁻) [µb], {self.label[g]}" for g in generators) + " | "
                   + " | ".join(f"π⁻/e⁻, {self.label[g]}" for g in generators) + " |")  # fmt: skip
         self.tables.append(("π⁻ background to the scattered electron (information)",
-                            "π⁻ cross section summed over all Q², and π⁻ per scattered electron in the same momentum range. No data, no test.",
+                            "π⁻ cross section summed over all Q², and π⁻ per scattered electron in the same momentum range, with statistical uncertainties. No data, no test.",
                             [header, "|---" * (2 * len(generators) + 1) + "|"] + rows))  # fmt: skip
 
     # ---------------------------------------------------------------------------------------------
