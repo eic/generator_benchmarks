@@ -118,6 +118,36 @@ Pythia6 runs unseeded, so its checks that are close to the 20% tolerance can
 change between runs. The benchmark result is `fail` as long as one default
 configuration misses a check; the CI job is allowed to fail.
 
+### Reference figures
+
+From the reference run with all configurations (`PHOTOPRODUCTION_SETUPS=all
+PHOTOPRODUCTION_GENERATORS=all`), kept in `reference/`. Bands and bars of the
+generators are statistical uncertainties.
+
+Total γp cross section against W, HERA and EIC 9×130 GeV:
+
+![σ(γp) against W, HERA](reference/hera_820/sigma_gamma_p.png)
+![σ(γp) against W, EIC 9×130 GeV](reference/eic_9x130/sigma_gamma_p.png)
+
+Inclusive cross section against Q² with the subprocess classes, HERA and EIC 9×130 GeV:
+
+![dσ/dlog Q² against ALLM97, HERA](reference/hera_820/cross_section_q2.png)
+![dσ/dlog Q² against ALLM97, EIC 9×130 GeV](reference/eic_9x130/cross_section_q2.png)
+
+Reduced cross section against the HERA combined data:
+
+![σ_red against HERA data](reference/hera_820/sigma_reduced.png)
+
+Charged particles in tagged photoproduction (H1) and at high multiplicity (ZEUS):
+
+![H1 charged particles](reference/hera_820/h1_charged.png)
+![ZEUS high-multiplicity photoproduction](reference/hera_920/zeus_multiplicity.png)
+
+EIC 9×130 GeV, no data: hadronic final state for Q² < 1 GeV², and π⁻ against the scattered electron:
+
+![Hadronic final state at 9×130 GeV](reference/eic_9x130/hadrons.png)
+![π⁻ background to the scattered electron at 9×130 GeV](reference/eic_9x130/electron_background.png)
+
 ## Running
 
 ```
@@ -163,6 +193,7 @@ Outputs:
 | `Snakefile` | build, generation, report and summary rules |
 | `config.yml` | GitLab CI jobs |
 | `benchmark.json` | benchmark definition (name, target pass fraction) |
+| `reference/` | figures of the reference run (see Findings) |
 | `scripts/build_pythia6.sh` | builds `pythia6-eic` where it is not installed |
 | `scripts/pythia8_hepmc.cc` | Pythia8 with a steering file: HepMC3 and a JSON summary |
 | `scripts/pythia6_hepmc.py` | runs `pythia6-eic` and converts its text events to HepMC3 on the fly |
