@@ -72,6 +72,24 @@ eSTARlight 1.2.0 (`eic_xl:nightly`, December 2026). Fig. 15 setup
 | σ(eAu)/σ(ep) | 292 | 94.5 | |
 | σ(eAu)/σ(ep) at x_ℙ < 0.01, Q² 1–1.6 → 6.3–10 GeV² | 293 → 353 | 164 → 9.6 | |
 
+![Coherent cross section against Q², W and |t|, Fig. 15 setup](figures/eAu_phi_9x100_cross_sections.png)
+
+*`eAu_phi_9x100`: coherent cross section of Sartre (blue) and eSTARlight (orange)
+against Q², W and |t|, with the reference calculation of eSTARlight's formulae as
+coded (dashed) and with √F on σ(VN) (green); below, Sartre over eSTARlight
+(black) and over the √F calculation (green), the band is the range 0.5–2 of the
+checks.*
+
+![Nuclear ratio against Q², Fig. 15 setup](figures/eAu_phi_9x100_nuclear_ratio.png)
+
+*`eAu_phi_9x100`: σ(eAu, coherent)/σ(ep) at x_ℙ < 0.01 against Q². Lines:
+eSTARlight's formulae without absorption (dotted), with √F (green), with
+absorption frozen at its photoproduction value (dash-dotted) and as coded
+(dashed).*
+
+The figures in `figures/` are copies of `results/exclusive_vm/<setup>/*.png`
+from the run described above.
+
 ### 1. eSTARlight applies the Q² factor to σ(VN), so the coherent e+A cross section gets it squared (×6.2)
 
 `photonNucleusCrossSection::getcsgA` (`src/photonNucleusCrossSection.cpp`,
@@ -112,6 +130,10 @@ Which alternative is better justified, independently of Sartre, is worked out in
 The same holds for J/ψ, weaker because F is closer to 1 (`eAu_jpsi_10x100`:
 nuclear ratio 390 → 137, ×1.7 on the cross section), and it disappears towards
 photoproduction (`eAu_phi_9x100_lowQ2`: Sartre/eSTARlight = 1.5, ×1.2).
+
+![Nuclear ratio against Q², J/ψ](figures/eAu_jpsi_10x100_nuclear_ratio.png)
+
+*`eAu_jpsi_10x100`: the same nuclear ratio for J/ψ.*
 
 ### 2. Sartre's corrections and their λ cap (×1.8; ×3.4 with Sartre's default cap)
 
@@ -352,6 +374,7 @@ tables are used as downloaded.
 | `Snakefile` | Sartre build, table download, generation, comparison and summary rules |
 | `config.yml` | GitLab CI jobs |
 | `benchmark.json` | benchmark definition (name, target pass fraction) |
+| `figures/` | sample figures of this README, copied from a run |
 | `patches/` | the Sartre patch the build applies, and an eSTARlight what-if diff that is not applied ([Local patches](#local-patches)) |
 | `scripts/estarlight_model.py` | reference calculation of eSTARlight's coherent narrow-resonance cross section (numpy) |
 | `scripts/events.py` | readers of `slight.out` and of the `sartreMain` tree; printed cross sections |
