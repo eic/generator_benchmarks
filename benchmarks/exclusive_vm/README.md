@@ -339,8 +339,9 @@ tables are used as downloaded.
   the container's clang (`-Werror,-Warray-parameter` in
   `twophotonluminosity.cpp`). The unpatched build of `939b11a` prints the same
   89.933 nb as the container's 1.2.0 binary.
-* **Status.** A what-if, not a proposed fix: whether σ(VN) should carry √F, or
-  the nuclear cross section F (Eq. 6 of the eSTARlight paper), is for the
+* **Status.** Not applied, because the benchmark tests the released generator.
+  [Physics of eSTARlight's Glauber calculation](#physics-of-estarlights-glauber-calculation-in-electroproduction)
+  argues that √F is the better justified form; making the change is for the
   eSTARlight authors. The file's header has the build commands.
 
 ## Layout
