@@ -5,8 +5,10 @@
 # and compare.py puts the coherent cross sections side by side in the setup's fiducial range, next to
 # a reference calculation of eSTARlight's formulae (scripts/estarlight_model.py).
 #
-# eSTARlight comes with the container. Sartre does not: it is built from its release tag, with one
-# patch (patches/), and its amplitude tables are downloaded from the Sartre table server.
+# eSTARlight comes with the container and runs unmodified. Sartre does not: it is built from its
+# release tag with patches/sartre-2.20.1-non-upc-nucleus.patch (start-up crash outside UPC mode, no
+# effect on results; README.md, Local patches), and its amplitude tables are downloaded from the
+# Sartre table server.
 #
 #   snakemake --cores 4 exclusive_vm                                    CI selection, 100000 events
 #   snakemake --cores 8 exclusive_vm --config EXCLUSIVE_VM_SETUPS=all

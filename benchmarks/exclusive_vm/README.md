@@ -93,8 +93,8 @@ Q² = 10 GeV².
 With √F, Sartre over the calculation is flat in Q² (0.89, 0.85, 0.83, 0.85, 0.87
 in the five bins); as coded, it runs from 3.9 to 85. A build of eSTARlight with the one-line
 change `cs = sqrt(getcsgA_Q2_dep(Q2)) * sigma_N(Wgp)` prints 558 nb instead of
-89.9 nb in the generated range (done by hand, not part of the benchmark; the
-reference calculation gives 558.1 and 89.94). Which of the two alternatives is
+89.9 nb in the generated range (done by hand, not part of the benchmark, see
+[Local patches](#local-patches); the reference calculation gives 558.1 and 89.94). Which of the two alternatives is
 intended is for the eSTARlight authors; both remove most of the difference.
 
 The same holds for J/ψ, weaker because F is closer to 1 (`eAu_jpsi_10x100`:
@@ -147,11 +147,72 @@ e⁺e⁻ and μ⁺μ⁻ branching ratios, and uses different Q² exponents for 4
 
 ### 5. Sartre 2.20.1 does not start outside UPC mode
 
-`CrossSection::CrossSection` reads the radius and charge of the UPC photon
-source, `mPhotonFlux.nucleusUPC()`, which exists only with `UPC = true`; with
-this build (clang, Release) `sartreMain` segfaults at initialization with the
-ePIC runcard. `patches/sartre-2.20.1-non-upc-nucleus.patch` reads it in UPC
-mode only. The benchmark builds Sartre with this patch; nothing else is changed.
+With the ePIC runcard (`UPC = false`) `sartreMain` segfaults at initialization
+in this build (clang, Release). The benchmark patches it; see
+[Local patches](#local-patches).
+
+## Local patches
+
+Two files in `patches/`. Only the first is applied; every eSTARlight number of
+the benchmark comes from the container's unmodified `e_starlight`, and Sartre's
+tables are used as downloaded.
+
+| file | to | applied | changes physics |
+| --- | --- | --- | --- |
+| `sartre-2.20.1-non-upc-nucleus.patch` | Sartre, tag 2.20.1 (`a304470`, also the head of `master`) | yes, by rule `exclusive_vm_sartre_build` | no |
+| `estarlight-939b11a-sqrt-q2-factor.diff` | eSTARlight, commit `939b11a` | **no**: kept for reproducing finding 1 | yes (that is its purpose) |
+
+### `sartre-2.20.1-non-upc-nucleus.patch` (applied)
+
+* **Problem.** `CrossSection::CrossSection` (`src/CrossSection.cpp`) reads the
+  radius and charge of both nuclei through `mPhotonFlux.nucleusUPC()` and
+  `mPhotonFlux.nucleus()`. `PhotonFlux` creates these two `Nucleus` objects only
+  when `UPC = true` (`src/PhotonFlux.cpp`); otherwise the pointers are
+  uninitialized, and the constructor dereferences them. Undefined behaviour;
+  here a segfault before the first event, in e+p and in e+A.
+* **Change.** 9 lines added, 5 removed, one function: `mBmin`, `mZ1`, `mZ2` are
+  set to 0 and filled from the two nuclei inside `if (mSettings->UPC())`.
+
+  ```cpp
+  mBmin = 0;
+  mZ1 = mZ2 = 0;
+  if (mSettings->UPC()) {  // PhotonFlux creates its nuclei in UPC mode only
+      double R_A1=mPhotonFlux.nucleusUPC()->radius(); //fm
+      double R_A2=mPhotonFlux.nucleus()->radius(); //fm
+      mBmin = R_A1 + R_A2;  // radius cutoff (fm)
+      mZ1=mPhotonFlux.nucleusUPC()->Z();
+      mZ2=mPhotonFlux.nucleus()->Z();
+  }
+  ```
+* **Effect on results.** None. The three members are read only in
+  `dsigmadp2dy_FFT`, `FFTAmplitude_k` and `FFTAmplitude_D`, reached only through
+  the UPC version of `dsigdtdxp_coherent`. In UPC mode the code is unchanged.
+* **Upstream.** Not reported to the Sartre authors from here; the tag is the
+  current head of `tobiastoll/sartre`.
+* **Removing it.** Once a Sartre release has the fix, set
+  `EXCLUSIVE_VM_SARTRE_VERSION` to it and drop the `patch` line and the `patch`
+  input of `exclusive_vm_sartre_build`. With another tag the patch may not
+  apply, and the build rule then fails at that line.
+
+### `estarlight-939b11a-sqrt-q2-factor.diff` (not applied)
+
+* **Purpose.** Confirms with the generator itself what the reference
+  calculation says in finding 1: one line of `getcsgA`,
+
+  ```diff
+  -		cs = getcsgA_Q2_dep(Q2) * sigma_N(Wgp); // Use member function instead
+  +		cs = std::sqrt(getcsgA_Q2_dep(Q2)) * sigma_N(Wgp);
+  ```
+* **Result.** e+Au → φ, 9×100 GeV, 1 < Q² < 10 GeV², `Total cross section`:
+  89.933 nb unpatched, 558.089 nb patched (reference calculation: 89.94 and
+  558.1 nb). Run once by hand, outside the workflow.
+* **Why commit `939b11a` and not 1.2.0.** The 1.2.0 source does not compile with
+  the container's clang (`-Werror,-Warray-parameter` in
+  `twophotonluminosity.cpp`). The unpatched build of `939b11a` prints the same
+  89.933 nb as the container's 1.2.0 binary.
+* **Status.** A what-if, not a proposed fix: whether σ(VN) should carry √F, or
+  the nuclear cross section F (Eq. 6 of the eSTARlight paper), is for the
+  eSTARlight authors. The file's header has the build commands.
 
 ## Layout
 
@@ -161,7 +222,7 @@ mode only. The benchmark builds Sartre with this patch; nothing else is changed.
 | `Snakefile` | Sartre build, table download, generation, comparison and summary rules |
 | `config.yml` | GitLab CI jobs |
 | `benchmark.json` | benchmark definition (name, target pass fraction) |
-| `patches/` | the Sartre patch |
+| `patches/` | the Sartre patch the build applies, and an eSTARlight what-if diff that is not applied ([Local patches](#local-patches)) |
 | `scripts/estarlight_model.py` | reference calculation of eSTARlight's coherent narrow-resonance cross section (numpy) |
 | `scripts/events.py` | readers of `slight.out` and of the `sartreMain` tree; printed cross sections |
 | `scripts/compare.py` | per-setup `report.md`, figures, `comparison.json` and `tests.json` (common_bench test format) |
