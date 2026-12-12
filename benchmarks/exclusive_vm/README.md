@@ -7,12 +7,13 @@ starting from the coherent φ sample of Fig. 15 of the ePIC Early Science Report
 ([Zenodo 25020766](https://zenodo.org/records/25020766)): e+Au at 9×100 GeV,
 1 < Q² < 10 GeV², 0.01 < y < 0.85, where the two differ by a factor of about 6.
 
-For every setup four samples are generated,
+For every setup five samples are generated,
 
 | sample | how |
 | --- | --- |
 | `sartre_eA`, `sartre_ep` | Sartre 2.20.1 `sartreMain`, runcard of `eic/SARTREdataset` (`sartre_bsat_eAu_phi_9x100.txt`) |
 | `estarlight_eA`, `estarlight_ep` | `e_starlight` of the container, configured as `eic/eSTARLIGHT_MC_samples` (`PROD_MODE = 12`, `QUANTUM_GLAUBER = 1`) |
+| `estarlight_eA_impulse` | `estarlight_eA` with `SELECT_IMPULSE_VM = 1` (no absorption); only its printed cross section is used |
 
 and every event is weighted with (printed cross section)/(generated events), so
 that both generators go through the same cuts. Next to the generators runs a
@@ -21,9 +22,9 @@ which reproduces the cross section eSTARlight prints and can switch its
 ingredients one at a time.
 
 ```
-setups.yml ─┬─ Sartre (built here, patched) + tables ─ sartre_eA, sartre_ep ────────┐
-            ├─ e_starlight (container) ──────────────── estarlight_eA, estarlight_ep ─┼─ compare.py ─ report.md, tests.json
-            └─ estarlight_model.py (eSTARlight's formulae, switchable) ──────────────┘                └─ summary.py ─ summary.md
+setups.yml ─┬─ Sartre (built here, patched) + tables ─ sartre_eA, sartre_ep ───────────────────┐
+            ├─ e_starlight (container) ─ estarlight_eA, estarlight_ep, estarlight_eA_impulse ──┼─ compare.py ─ report.md, tests.json
+            └─ estarlight_model.py (eSTARlight's formulae, switchable) ────────────────────────┘                └─ summary.py ─ summary.md
 ```
 
 ## Checks
@@ -34,20 +35,28 @@ no branching ratio):
 | test | quantity | passes when |
 | --- | --- | --- |
 | `estarlight_closure` | reference calculation / cross section eSTARlight prints | within 2 % of 1 |
+| `estarlight_impulse_limit` | eSTARlight e+A without absorption / (A² × its forward e+p cross section, through its nuclear form factor) | within 5 % of 1 |
 | `ratio_fiducial` | σ(Sartre) / σ(eSTARlight) | 0.5–2 |
 | `ratio_q2_dependence` | that ratio, highest of 5 log Q² bins over lowest | 0.5–2 |
-| `sartre_nuclear_ratio` | Sartre σ(eA, coherent)/σ(ep, elastic), highest Q² bin over lowest | ≥ 0.8 |
+| `sartre_nuclear_ratio` | Sartre σ(eA, coherent)/σ(ep, elastic) where x_ℙ < 0.01, highest Q² bin over lowest | ≥ 0.8 |
 | `estarlight_nuclear_ratio` | the same for eSTARlight | ≥ 0.8 |
 
 The ranges are met within 2 statistical errors. The nuclear ratio must not fall
 with Q²: absorption of the q q̄ pair in the nucleus weakens as the pair shrinks,
-so the ratio rises towards the impulse approximation. Test names are
-`exclusive_vm_<setup>_<test>`.
+so the ratio rises towards the impulse approximation, or stays flat if the
+absorption does not change. It is taken at x_ℙ < 0.01, where eSTARlight's
+coherence-length cut (x_ℙ ≲ 0.03 for Au) is inactive and the ratio without
+absorption is flat in Q².
+`estarlight_impulse_limit` does not involve Sartre: without absorption the
+forward coherent amplitude on A nucleons is A times the nucleon's, whatever the
+model ([physics](#physics-of-estarlights-glauber-calculation-in-electroproduction)).
+Test names are `exclusive_vm_<setup>_<test>`.
 
 The report of a setup also has dσ/dQ², dσ/dW, dσ/d|t| with their ratios, the
 cross section where x_ℙ < 0.01, what each generator prints against what it
-means, the reference calculation with one ingredient changed at a time, and the
-grid of Sartre's amplitude tables against the generated range.
+means, the reference calculation with one ingredient changed at a time, the
+forward transparency for each placement of the Q² factor, and the grid of
+Sartre's amplitude tables against the generated range.
 
 ## Findings
 
@@ -61,7 +70,7 @@ eSTARlight 1.2.0 (`eic_xl:nightly`, December 2026). Fig. 15 setup
 | the same, x_ℙ < 0.01 [nb] | 363 ± 2 | 59.8 ± 0.2 | 6.06 ± 0.04 |
 | e+p elastic φ, fiducial [nb] | 1.60 | 0.92 | 1.74 |
 | σ(eAu)/σ(ep) | 292 | 94.5 | |
-| σ(eAu)/σ(ep), Q² 1–1.6 → 6.3–10 GeV² | 281 → 332 | 135 → 4.7 | |
+| σ(eAu)/σ(ep) at x_ℙ < 0.01, Q² 1–1.6 → 6.3–10 GeV² | 293 → 353 | 164 → 9.6 | |
 
 ### 1. eSTARlight applies the Q² factor to σ(VN), so the coherent e+A cross section gets it squared (×6.2)
 
@@ -79,8 +88,8 @@ Av   = (alpha * cvma * cvma) / (16. * pi * _vmPhotonCoupling * hbarc * hbarc);
 `sigma_N` is the optical-theorem inversion σ(VN) = √(16π f_V b ħ²c² σ(γp→Vp)/α),
 so σ(γp→Vp) ∝ σ(VN)². With F on σ(VN), the forward γ*A cross section ∝ σ(VA)²
 falls as F² when absorption is weak (σ(VA) → Aσ(VN)), while e+p falls as F. The
-nuclear ratio then falls with Q² as F: by a factor 29 between the lowest and the
-highest Q² bin for φ (check `estarlight_nuclear_ratio`: 0.035), in the direction
+nuclear ratio then falls with Q² as F: by a factor 17 between the lowest and the
+highest Q² bin for φ (check `estarlight_nuclear_ratio`: 0.059), in the direction
 opposite to colour transparency. For φ, F = 0.23 at Q² = 1 GeV² and 0.005 at
 Q² = 10 GeV².
 
@@ -88,17 +97,20 @@ Q² = 10 GeV².
 | --- | --- | --- |
 | as coded: σ(VN) → F σ(VN) | 87.1 | 5.38 |
 | σ(VN) → √F σ(VN): what σ(γ*p→Vp) = F σ(γp→Vp) and the optical theorem give | 540 | 0.87 |
+| σ(VN) → M²/(M²+Q²) σ(VN) (size of the q q̄ pair), rest of F on the γ*→V vertex | 526 | 0.89 |
 | σ(γ*A→VA) = F σ(γA→VA): Eq. 6 of [arXiv:1803.06420](https://arxiv.org/abs/1803.06420) read literally | 316 | 1.49 |
 
 With √F, Sartre over the calculation is flat in Q² (0.89, 0.85, 0.83, 0.85, 0.87
 in the five bins); as coded, it runs from 3.9 to 85. A build of eSTARlight with the one-line
 change `cs = sqrt(getcsgA_Q2_dep(Q2)) * sigma_N(Wgp)` prints 558 nb instead of
 89.9 nb in the generated range (done by hand, not part of the benchmark, see
-[Local patches](#local-patches); the reference calculation gives 558.1 and 89.94). Which of the two alternatives is
-intended is for the eSTARlight authors; both remove most of the difference.
+[Local patches](#local-patches); the reference calculation gives 558.1 and 89.94).
+Which alternative is better justified, independently of Sartre, is worked out in
+[Physics of eSTARlight's Glauber calculation](#physics-of-estarlights-glauber-calculation-in-electroproduction):
+√F.
 
 The same holds for J/ψ, weaker because F is closer to 1 (`eAu_jpsi_10x100`:
-nuclear ratio 258 → 75, ×1.7 on the cross section), and it disappears towards
+nuclear ratio 390 → 137, ×1.7 on the cross section), and it disappears towards
 photoproduction (`eAu_phi_9x100_lowQ2`: Sartre/eSTARlight = 1.5, ×1.2).
 
 ### 2. Sartre's corrections and their λ cap (×1.8; ×3.4 with Sartre's default cap)
@@ -150,6 +162,123 @@ e⁺e⁻ and μ⁺μ⁻ branching ratios, and uses different Q² exponents for 4
 With the ePIC runcard (`UPC = false`) `sartreMain` segfaults at initialization
 in this build (clang, Release). The benchmark patches it; see
 [Local patches](#local-patches).
+
+## Physics of eSTARlight's Glauber calculation in electroproduction
+
+No Sartre result enters this section.
+
+### The calculation at Q² = 0
+
+eSTARlight inherits STARlight's procedure (Klein, Nystrand, PRC 60, 014903):
+
+```
+sigma(gamma p -> V p)  ──VMD + optical theorem──►  sigma(VN)  ──Glauber──►  sigma(VA)  ──VMD + optical theorem──►  dsigma/dt(gamma A -> V A)|t=0
+```
+
+* dσ/dt(γp→Vp)|₀ = b σ(γp→Vp) = (α/(16π f_V ħ²c²)) σ(VN)², with f_V the code's
+  `_vmPhotonCoupling` (f_V²/4π) and b its `_slopeParameter`;
+* σ(VA) = 2∫d²b [1 − exp(−σ(VN) T_A(b)/2)] (quantum Glauber);
+* dσ/dt(γA→VA)|₀ = (α/(16π f_V ħ²c²)) σ(VA)², times ∫|F_A(t)|²dt.
+
+Without absorption σ(VA) = A σ(VN), and dσ/dt(γA→VA)|₀ = A² dσ/dt(γp→Vp)|₀: the
+forward amplitudes of A nucleons add. This holds for any model.
+
+### Extending it to Q² > 0
+
+The input is the measured σ(γ*p→Vp) = F(Q²) σ(γp→Vp), F = (M²/(M²+Q²))ⁿ. In the
+chain above F can go to two places: a factor S on σ(VN), and a factor V on the
+γ*→V vertex (amplitude). The forward nuclear cross section is then
+V² (α/(16π f_V ħ²c²)) σ_A(S σ(VN))², and the limit without absorption requires
+
+**V² S² = F.**
+
+| choice | S | V² | physics |
+| --- | --- | --- | --- |
+| as coded | F | 1 | V²S² = F²: violates the condition |
+| √F | √F | 1 | the q q̄ pair that makes the meson interacts with the strength measured in γ*p→Vp |
+| pair size | M²/(M²+Q²) | F/S² | colour dipole of radius r ∝ 1/√(Q²+M²), σ ∝ r² |
+| frozen absorption | 1 | F | strict vector dominance: all of F is the γ*→V propagator; the nucleus sees the meson of photoproduction (Eq. 6 of the eSTARlight paper, literally) |
+
+Forward transparency T = dσ/dt(γ*A→VA)|₀ / (A² dσ/dt(γ*p→Vp)|₀) for φ on Au at
+W = 30 GeV (reference calculation; σ(φN) = 13.6 mb, mean free path 4.3 fm at
+Q² = 0):
+
+| Q² [GeV²] | 0 | 1.26 | 2.0 | 3.16 | 5.0 | 7.9 |
+| --- | --- | --- | --- | --- | --- | --- |
+| as coded | 0.41 | 0.15 | 0.088 | 0.045 | 0.020 | 0.0083 |
+| as coded, no absorption | 1 | 0.18 | 0.098 | 0.048 | 0.021 | 0.0084 |
+| √F | 0.41 | 0.67 | 0.74 | 0.81 | 0.86 | 0.91 |
+| pair size | 0.41 | 0.65 | 0.72 | 0.78 | 0.84 | 0.89 |
+| frozen absorption | 0.41 | 0.41 | 0.41 | 0.41 | 0.41 | 0.41 |
+
+(J/ψ at 5 GeV²: 0.34 as coded, 0.91 √F, 0.86 frozen.) The same in the
+generated samples is `nuclear_ratio.png` of each setup: at x_ℙ < 0.01 the ratio
+σ(eAu)/σ(ep) is flat without absorption and with frozen absorption, rises with
+√F, and falls from 164 to 9.6 in eSTARlight.
+
+### As coded: not a model choice, an inconsistency
+
+* With absorption switched off, T must be 1. As coded it is F. eSTARlight shows
+  this itself: with `SELECT_IMPULSE_VM = 1` (σ(VA) = A σ(VN)) it prints 105.5 nb
+  for e+Au → φ in the Fig. 15 range, while A² times its own forward e+p cross
+  section through its own form factor gives 777.8 nb: a ratio 0.136 (check
+  `estarlight_impulse_limit`; J/ψ: 0.57).
+* T falls with Q² below its photoproduction value, to 0.008: the smaller the
+  pair, the more the nucleus would suppress it. No picture of the process gives
+  this; absorption alone can only move T between its Q² = 0 value and 1.
+* The line is unchanged since the first import of the code (2018). The
+  photoproduction branch has `cs = sigma_N(Wgp)`; the electroproduction branch
+  multiplies both `sigmagp` (a cross section) and `sigma_N` (the square root of
+  one) by the same factor.
+* The paper says of quantum against classical Glauber that "the difference
+  drops as Q² rises", which needs a σ(VN) that falls with Q² (S < 1): the
+  intent was a Q²-dependent absorption, not the frozen one of Eq. 6.
+
+### √F against frozen absorption
+
+Both satisfy V²S² = F. They differ in what crosses the nucleus: a q q̄ pair of
+the size selected by the virtual photon (S < 1), or the full-size meson (S = 1).
+
+* **Same definition at every Q².** eSTARlight defines σ(VN) from σ(γp→Vp) with a
+  fixed coupling f_V. Applying this definition to σ(γ*p→Vp) gives S = √F and
+  nothing else. Frozen absorption needs a second assumption, a coupling that
+  falls as √F.
+* **Time scales.** The pair is formed before the nucleus when the coherence
+  length l_c = 2ν/(Q²+M²) exceeds R_A, and keeps its size across it when the
+  formation length l_f = 2ν/(M_V′²−M_V²) does. eSTARlight generates only
+  l_c > 6.1 A^⅓ GeV⁻¹ (7.0 fm for Au), and l_f/l_c = (Q²+M²)/(M_V′²−M_V²) is
+  above 1 for Q² > 0.74 GeV² (φ, φ(1680)) and above 2.4 always (J/ψ, ψ(2S)). In
+  the accepted range the nucleus therefore meets the small pair, not the meson.
+  Frozen absorption is the opposite limit, l_f ≪ R_A.
+* **Size of the pair.** A pair of radius r interacts with σ ∝ r², and the
+  photon selects r ∝ 1/√(Q²+M²) (Kopeliovich, Nemchik, Nikolaev, Zakharov,
+  PLB 309, 179 and PLB 324, 469; Brodsky et al., PRD 50, 3134), so
+  S ≈ M²/(M²+Q²). √F = (M²/(M²+Q²))^(n/2) with n/2 = 1.08–1.12 (φ) and 1.23
+  (J/ψ): the two agree to 3 % in the cross section (526 and 540 nb; J/ψ 79.9 and
+  80.4 nb).
+* **Data.** Nuclear transparency in ρ⁰ electroproduction rises with Q² (E665,
+  PRL 74, 1525; HERMES, PRL 90, 052501; CLAS, PLB 712, 326). Not φ and not EIC
+  energies, but the sign is that of S < 1.
+
+**Conclusion.** √F is the better justified choice: it is the only one that
+adds no assumption to eSTARlight's own chain, it has the right limit without
+absorption, it coincides with the dipole-size scaling, and its regime of
+validity is the one the generator's coherence cut selects. Frozen absorption is
+consistent but is the limit of a pair that has grown to a meson before it
+interacts; it is a lower bound on the cross section (316 nb against 540 nb for
+φ; 77 against 80 nb for J/ψ, where absorption is weak anyway).
+
+### What √F does not settle
+
+None of these brings back the coded behaviour; each moves the φ cross section
+by less than the distance between √F and frozen absorption.
+
+| item | effect |
+| --- | --- |
+| slope b: fixed in eSTARlight, falls with Q² at HERA; the forward cross section is bσ | S = √(F b(Q²)/b(0)), a little less absorption |
+| σ_L: F is fitted to σ_T + σ_L, eSTARlight's flux is transverse | F is too large where ε < 1 (ε = 0.29 at y = 0.85); same in e+p and e+A, cancels in T |
+| leading-twist gluon shadowing at small x falls only logarithmically with Q² and is not in an eikonal of a small pair (nor in the bSat dipole) | more suppression than √F at large Q² and small x_ℙ; between √F and frozen (Frankfurt, Guzey, Strikman, Phys. Rept. 512, 255) |
+| one σ(VN) for all pair sizes; the same F_A(t) at every Q² | shape in t, size of the absorption at the 10 % level |
 
 ## Local patches
 
@@ -281,10 +410,10 @@ The CI selection, build included, takes about 3 minutes on 4 cores.
 
 ## Status
 
-The benchmark result is **fail** (11 of 20 checks in the CI selection), by
+The benchmark result is **fail** (11 of 24 checks in the CI selection), by
 finding 1 above; the CI collect job is `allow_failure`. With the Q² factor of
 eSTARlight under a square root the Fig. 15 ratio would be 0.87 and the
-nuclear-ratio check would pass.
+nuclear-ratio and no-absorption checks would pass.
 
 Not covered: incoherent production, decay angular distributions, wide
 resonances (ρ), beam effects, the detector-level spectrum of Fig. 15 itself

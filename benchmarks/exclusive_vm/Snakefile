@@ -2,6 +2,7 @@
 #
 # For every setup of setups.yml (target, beam energies, meson, Q2 range) four samples are generated,
 #   sartre_eA, sartre_ep, estarlight_eA, estarlight_ep,
+# plus eSTARlight's e+A cross section without absorption (estarlight_eA_impulse),
 # and compare.py puts the coherent cross sections side by side in the setup's fiducial range, next to
 # a reference calculation of eSTARlight's formulae (scripts/estarlight_model.py).
 #
@@ -281,8 +282,30 @@ cp {log} {output.log}
 """
 
 
+rule exclusive_vm_estarlight_impulse:
+    """The e+A sample's configuration without absorption (sigma(VA) = A sigma(VN)): only the printed
+    cross section is used, as a consistency check of eSTARlight against its own e+p cross section."""
+    input:
+        config="sim_output/exclusive_vm/{SETUP}/estarlight_eA/slight.in",
+    output:
+        log="sim_output/exclusive_vm/{SETUP}/estarlight_eA_impulse/slight.log",
+        config="sim_output/exclusive_vm/{SETUP}/estarlight_eA_impulse/slight.in",
+    log:
+        "logs/exclusive_vm/{SETUP}/estarlight_eA_impulse.log",
+    params:
+        dir="sim_output/exclusive_vm/{SETUP}/estarlight_eA_impulse",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+sed -e 's/^N_EVENTS = .*/N_EVENTS = 1000/' -e 's/^SELECT_IMPULSE_VM = .*/SELECT_IMPULSE_VM = 1/' {input.config} > {output.config}
+grep -q '^SELECT_IMPULSE_VM = 1$' {output.config}
+(cd {params.dir} && e_starlight) > {log} 2>&1
+cp {log} {output.log}
+"""
+
+
 rule exclusive_vm_compare:
     input:
+        estarlight_impulse="sim_output/exclusive_vm/{SETUP}/estarlight_eA_impulse/slight.log",
         sartre=expand("sim_output/exclusive_vm/{{SETUP}}/sartre_{TARGET}/sartre.root", TARGET=["eA", "ep"]),
         sartre_tables="sim_output/exclusive_vm/{SETUP}/sartre_eA/tables.txt",
         sartre_logs=expand("sim_output/exclusive_vm/{{SETUP}}/sartre_{TARGET}/sartre.log", TARGET=["eA", "ep"]),

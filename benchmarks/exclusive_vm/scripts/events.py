@@ -54,6 +54,14 @@ def read_estarlight(output, log, model):
             "weight_nb": sigma / len(q2)}
 
 
+def estarlight_printed(log):
+    """ "Total cross section" [nb] of an eSTARlight log: what was generated, no branching ratio."""
+    total = re.search(r"Total cross section:\s*([0-9.eE+-]+)\s*(\S+)", open(log).read())
+    if total is None:
+        raise RuntimeError(f"{log}: no cross section")
+    return _in_nb(*total.groups())
+
+
 def read_sartre(rootfile, log):
     """ROOT tree of Sartre's examples/sartreMain and its log.
 

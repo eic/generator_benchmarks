@@ -15,6 +15,12 @@ prints, so the pieces can be switched one at a time (Options) to see what each i
                                sigma(gamma* p -> V p) falls as F
                      "nucleus" sigma(gamma* A -> V A) = F sigma(gamma A -> V A; Q2=0): Eq. 6 of the eSTARlight
                                paper (arXiv:1803.06420) read literally; absorption as in photoproduction
+                     "dipole"  sigma(VN) = M^2/(M^2+Q2) sigma(VN; Q2=0), the size of a colour dipole of
+                               radius ~ 1/sqrt(Q2 + M^2); the rest of F stays on the photon vertex
+
+                     In general sigma(VN) -> S sigma(VN) and the forward amplitude gets a vertex factor V.
+                     sigma(gamma* p -> V p) = F sigma(gamma p -> V p) then needs V^2 S^2 = F: "sqrt" (S = sqrt F,
+                     V = 1), "nucleus" (S = 1, V = sqrt F) and "dipole" satisfy it, "linear" (S = F, V = 1) does not.
     t_integral       "gauss10" as coded: 10-point Gauss-Legendre over [tmin, tmin + 0.25 GeV^2]
                      "fine"    converged integral of the same form factor
     coherence_cut    True      as coded: no cross section unless 2E/(Q2 + M^2) > 6.1 A^(1/3) GeV^-1
@@ -198,6 +204,23 @@ class Model:
         ok &= (e_cms >= self.cms_e_min) & (e_cms <= self.cms_e_max)
         return ok, e_cms
 
+    def q2_split(self, q2, options):
+        """Where the Q2 factor F goes: S on sigma(VN) and V^2 on the forward cross section."""
+        factor = self.q2_factor(q2)
+        mass2 = self.meson["mass"] ** 2
+        scale = {"linear": factor, "sqrt": np.sqrt(factor), "nucleus": np.ones_like(factor),
+                 "dipole": mass2 / (mass2 + q2)}[options.q2_on_sigma_vn]
+        vertex2 = np.ones_like(factor) if options.q2_on_sigma_vn in ("linear", "sqrt") else factor / scale ** 2
+        return scale, vertex2
+
+    def transparency(self, w, q2, options=Options()):
+        """Forward coherent transparency dsigma/dt(gamma* A -> V A) / (A^2 dsigma/dt(gamma* p -> V p)) at t = 0,
+        with the calculation's own e+p cross section in the denominator. 1 without absorption."""
+        q2 = np.asarray(q2, float)
+        scale, vertex2 = self.q2_split(q2, options)
+        sigma_n = self.sigma_vn(w) * np.ones_like(q2)
+        return vertex2 * self.sigma_va(scale * sigma_n, options.glauber) ** 2 / (self.A ** 2 * self.q2_factor(q2) * sigma_n ** 2)
+
     def sigma_photon(self, energy, q2, options=Options()):
         """sigma(gamma* + target -> V + target) [nb] on arrays of E [GeV, target frame] and Q2 [GeV^2]."""
         energy, q2 = np.broadcast_arrays(np.asarray(energy, float), np.asarray(q2, float))
@@ -207,11 +230,9 @@ class Model:
         if self.A == 1:
             sigma = factor * self.meson["sigma_gp"](w)
         else:
-            scale = {"linear": factor, "sqrt": np.sqrt(factor), "nucleus": 1.0}[options.q2_on_sigma_vn]
+            scale, vertex2 = self.q2_split(q2, options)
             sigma_a = self.sigma_va(scale * self.sigma_vn(w), options.glauber)
-            forward = ALPHA * sigma_a ** 2 / (16 * math.pi * self.meson["coupling"] * HBARC ** 2)   # dsigma/dt at t = 0
-            if options.q2_on_sigma_vn == "nucleus":
-                forward = forward * factor
+            forward = vertex2 * ALPHA * sigma_a ** 2 / (16 * math.pi * self.meson["coupling"] * HBARC ** 2)   # dsigma/dt at t = 0
             safe_e_cms = np.where(ok, e_cms, 1.0)
             t_min = (self.meson["mass"] ** 2 / (4 * safe_e_cms * self.gamma_cm)) ** 2
             sigma = forward * self.form_factor_integral(t_min, options.t_integral)
@@ -229,7 +250,8 @@ class Model:
         log_q2 = np.log(np.where(valid, lower, 1.0))[:, None] + fraction * np.log(np.where(valid, upper / lower, 1.0))[:, None]
         return energy, np.exp(log_q2), valid
 
-    def cross_section(self, q2_range=None, options=Options(), y_range=None, w_range=None, bins=None, n_energy=600, n_q2=240):
+    def cross_section(self, q2_range=None, options=Options(), y_range=None, w_range=None, xpom_max=None, bins=None,
+                      n_energy=600, n_q2=240):
         """Cross section [nb] within the cuts; with bins = ("q2" or "w", edges) the cross section per bin."""
         energy, q2, valid = self.grid(q2_range, n_energy, n_q2)
         e2d = np.broadcast_to(energy[:, None], q2.shape)
@@ -242,6 +264,8 @@ class Model:
             keep &= (y > y_range[0]) & (y < y_range[1])
         if w_range is not None:
             keep &= (w > w_range[0]) & (w < w_range[1])
+        if xpom_max is not None:                                 # x_pomeron at t = 0
+            keep &= (self.meson["mass"] ** 2 + q2) < xpom_max * (w ** 2 + q2 - MP ** 2)
         log_e, log_q2 = np.log(energy), np.log(q2)
 
         def integrate(mask):

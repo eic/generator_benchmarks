@@ -12,10 +12,11 @@ from pathlib import Path
 
 COLUMNS = [  # header, test name without the exclusive_vm_<setup>_ prefix
     ("reference / eSTARlight", "estarlight_closure"),
+    ("eSTARlight without absorption / (A² × its e+p)", "estarlight_impulse_limit"),
     ("Sartre / eSTARlight", "ratio_fiducial"),
     ("the same, highest over lowest Q² bin", "ratio_q2_dependence"),
-    ("Sartre σ(eA)/σ(ep), highest over lowest Q² bin", "sartre_nuclear_ratio"),
-    ("eSTARlight σ(eA)/σ(ep), highest over lowest Q² bin", "estarlight_nuclear_ratio"),
+    ("Sartre σ(eA)/σ(ep) at x_ℙ < 0.01, highest over lowest Q² bin", "sartre_nuclear_ratio"),
+    ("eSTARlight σ(eA)/σ(ep) at x_ℙ < 0.01, highest over lowest Q² bin", "estarlight_nuclear_ratio"),
 ]
 
 
@@ -64,7 +65,8 @@ def main():
           "Coherent cross sections in each setup's fiducial range; each setup's page has the numbers and figures.", "",
           "| setup | checks | " + " | ".join(header for header, _ in COLUMNS) + " | Sartre / eSTARlight formulae with √ |",
           "|---|---|" + "---|" * len(COLUMNS) + "---|"] + rows + [
-          "", "Bold: outside the range of the check (reference within 2% of eSTARlight; ratios within 0.5–2; "
+          "", "Bold: outside the range of the check (reference within 2% of eSTARlight; eSTARlight without "
+          "absorption within 5% of A² times its forward e+p cross section; ratios within 0.5–2; "
           "nuclear-ratio trend at least 0.8). The last column is not a check: Sartre over the reference "
           "calculation of eSTARlight's formulae with the Q² factor of σ(γ*p → Vp) entering σ(VN) under a "
           "square root, as the optical theorem has it, instead of linearly, as coded.", ""]

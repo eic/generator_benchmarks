@@ -5,9 +5,12 @@ Reads the four samples of the setup (each generator on e+A and on e+p), weights 
 (printed cross section) / (generated events), and compares
   * the coherent cross section in the fiducial range (Q2 and y of setups.yml), and where x_pomeron < 0.01;
   * its dependence on Q2, W and |t|;
-  * each generator's nuclear ratio sigma(eA, coherent) / sigma(ep, elastic) against Q2;
+  * each generator's nuclear ratio sigma(eA, coherent) / sigma(ep, elastic) against Q2, where x_pomeron < 0.01
+    (there eSTARlight's coherence-length cut is inactive, and without absorption the ratio is flat);
   * eSTARlight against the reference calculation of its formulae (estarlight_model.py), which then
-    says what each ingredient of that calculation is worth.
+    says what each ingredient of that calculation is worth;
+  * eSTARlight's e+A cross section without absorption (SELECT_IMPULSE_VM = 1) against A^2 times its
+    own forward e+p cross section, which it must equal whatever the model of absorption.
 
 Writes report.md, tests.json (common_bench test format), comparison.json, cross_sections.png and
 nuclear_ratio.png to --out.
@@ -27,10 +30,12 @@ import numpy as np  # noqa: E402
 import yaml  # noqa: E402
 
 from estarlight_model import MP, Model, Options  # noqa: E402
-from events import BRANCHING, PID, electron_gamma, hadron_gamma, read_estarlight, read_sartre  # noqa: E402
+from events import BRANCHING, PID, electron_gamma, estarlight_printed, hadron_gamma, read_estarlight, read_sartre  # noqa: E402
 
 # --- the checks
 CLOSURE_TOLERANCE = 0.02        # reference calculation against the cross section eSTARlight prints
+IMPULSE_TOLERANCE = 0.05        # eSTARlight without absorption against A^2 times its forward e+p cross section
+W_TRANSPARENCY = 30.0           # W [GeV] of the transparency table
 RATIO_BAND = (0.5, 2.0)         # Sartre / eSTARlight, coherent cross section in the fiducial range
 SHAPE_BAND = (0.5, 2.0)         # that ratio in the highest Q2 bin over the lowest
 NUCLEAR_RATIO_MIN = 0.8         # sigma(eA)/sigma(ep) in the highest Q2 bin over the lowest: must not fall
@@ -48,15 +53,18 @@ INK, INK2, GRID = "#0b0b0b", "#52514e", "#e1e0d9"
 LABEL = {"sartre": "Sartre", "estarlight": "eSTARlight"}
 
 VARIANTS = [  # label, what changes against the generator's calculation
-    ("as coded", {}),
-    ("Q2 factor under a square root in σ(VN)", {"q2_on_sigma_vn": "sqrt"}),
-    ("Q2 factor on σ(γA → VA) instead (absorption as at Q2 = 0)", {"q2_on_sigma_vn": "nucleus"}),
-    ("converged t integral", {"t_integral": "fine"}),
-    ("no coherence-length cut", {"coherence_cut": False}),
-    ("classical Glauber", {"glauber": "classical"}),
-    ("no absorption (impulse approximation)", {"glauber": "impulse"}),
-    ("square root and no absorption", {"q2_on_sigma_vn": "sqrt", "glauber": "impulse"}),
+    ("as coded: σ(VN) → F σ(VN)", {}),
+    ("σ(VN) → √F σ(VN)", {"q2_on_sigma_vn": "sqrt"}),
+    ("σ(VN) → M²/(M²+Q²) σ(VN), rest of F on the γ*→V vertex", {"q2_on_sigma_vn": "dipole"}),
+    ("σ(VN) as at Q² = 0, F on σ(γA → VA)", {"q2_on_sigma_vn": "nucleus"}),
+    ("as coded, converged t integral", {"t_integral": "fine"}),
+    ("as coded, no coherence-length cut", {"coherence_cut": False}),
+    ("as coded, classical Glauber", {"glauber": "classical"}),
+    ("as coded, no absorption", {"glauber": "impulse"}),
+    ("√F, no absorption (= A² × forward e+p)", {"q2_on_sigma_vn": "sqrt", "glauber": "impulse"}),
 ]
+SPLITS = [("as coded: S = F, V = 1", "linear"), ("S = √F, V = 1", "sqrt"),
+          ("S = M²/(M²+Q²), V² = F/S²", "dipole"), ("S = 1, V² = F", "nucleus")]
 
 
 def style_axes(ax):
@@ -163,7 +171,8 @@ def main():
     ratio_q2 = ratio(*spectra["sartre", "eA"]["q2"], *spectra["estarlight", "eA"]["q2"])
     with np.errstate(invalid="ignore"):
         shape = ratio(ratio_q2[0][-1], ratio_q2[1][-1], ratio_q2[0][0], ratio_q2[1][0])
-    nuclear = {g: ratio(*spectra[g, "eA"]["q2"], *spectra[g, "ep"]["q2"]) for g in generators}
+    small_x = {key: binned(s, fiducial[key] & (s["xpom"] < SMALL_X), s["q2"], q2_edges) for key, s in samples.items()}
+    nuclear = {g: ratio(*small_x[g, "eA"], *small_x[g, "ep"]) for g in generators}
     nuclear_slope = {g: ratio(nuclear[g][0][-1], nuclear[g][1][-1], nuclear[g][0][0], nuclear[g][1][0]) for g in generators}
 
     # --- reference calculation of eSTARlight's formulae
@@ -176,14 +185,25 @@ def main():
     fine_w = np.arange(0.0, w_max + 2.5, 2.5)
     curves = {}
     for name, options in (("coded", as_coded), ("sqrt", as_coded.but(q2_on_sigma_vn="sqrt")),
+                          ("frozen", as_coded.but(q2_on_sigma_vn="nucleus")),
                           ("impulse", as_coded.but(q2_on_sigma_vn="sqrt", glauber="impulse"))):
-        def calculate(bins, system="eA", options=options):
-            return model[system].cross_section(q2_range, options, y_range=y_range, bins=bins, n_energy=N_ENERGY)
+        def calculate(bins, system="eA", options=options, xpom_max=None):
+            return model[system].cross_section(q2_range, options, y_range=y_range, xpom_max=xpom_max, bins=bins, n_energy=N_ENERGY)
 
-        curves[name] = {"q2": calculate(("q2", fine_q2)), "w": calculate(("w", fine_w)), "q2_coarse": calculate(("q2", q2_edges))}
-    model_ep = {"q2": calculate(("q2", fine_q2), "ep", as_coded), "q2_coarse": calculate(("q2", q2_edges), "ep", as_coded),
-                "total": calculate(None, "ep", as_coded)}
+        curves[name] = {"q2": calculate(("q2", fine_q2)), "w": calculate(("w", fine_w)), "q2_coarse": calculate(("q2", q2_edges)),
+                        "q2_small_x": calculate(("q2", fine_q2), xpom_max=SMALL_X)}
+    model_ep = {"q2_small_x": calculate(("q2", fine_q2), "ep", as_coded, SMALL_X), "total": calculate(None, "ep", as_coded)}
     sqrt_total = dict(variants)[VARIANTS[1][0]]
+
+    # --- eSTARlight without absorption: forward coherent production on A free nucleons is A^2 times the nucleon's
+    impulse_printed = estarlight_printed(sim / "estarlight_eA_impulse" / "slight.log")
+    impulse_expected = model["eA"].cross_section(q2_range, as_coded.but(q2_on_sigma_vn="sqrt", glauber="impulse"))
+    impulse_ratio = impulse_printed / impulse_expected
+    q2_points = np.sqrt(q2_edges[1:] * q2_edges[:-1])
+    w_transparency = min(W_TRANSPARENCY, 0.5 * w_max)
+    transparency = [(label, model["eA"].transparency(w_transparency, q2_points, as_coded.but(q2_on_sigma_vn=name)),
+                     model["eA"].transparency(w_transparency, q2_points, as_coded.but(q2_on_sigma_vn=name, glauber="impulse")))
+                    for label, name in SPLITS]
     ratio_sartre_sqrt = sigma["sartre", "eA"][0] / sqrt_total
 
     # --- Sartre's table grid against the generated range
@@ -219,10 +239,15 @@ def main():
              "double ratio", 1.0, float(shape[0]), within(*shape, SHAPE_BAND),
              "agree" if within(*shape, SHAPE_BAND) else "differ"),
     ]
+    ok = abs(impulse_ratio - 1) < IMPULSE_TOLERANCE
+    tests.append(test("estarlight_impulse_limit", "eSTARlight without absorption is A² times its e+p",
+                      "eSTARlight e+A cross section with SELECT_IMPULSE_VM = 1 over A² times its forward e+p cross "
+                      f"section through its nuclear form factor (reference calculation); within {IMPULSE_TOLERANCE:.0%}",
+                      "eSTARlight / expectation", 1.0, impulse_ratio, ok, "consistent" if ok else "inconsistent"))
     for g in generators:
         ok = within(*nuclear_slope[g], (NUCLEAR_RATIO_MIN, None))
         tests.append(test(f"{g}_nuclear_ratio", f"{LABEL[g]}: nuclear ratio does not fall with Q2",
-                          f"σ(eA, coherent)/σ(ep) in the highest Q2 bin over the lowest; at least {NUCLEAR_RATIO_MIN:g} "
+                          f"σ(eA, coherent)/σ(ep) where x_pomeron < {SMALL_X:g}, highest Q2 bin over the lowest; at least {NUCLEAR_RATIO_MIN:g} "
                           "(absorption weakens as the dipole shrinks)",
                           "double ratio", 1.0, float(nuclear_slope[g][0]), ok, "flat or rising" if ok else "falls"))
     (out / "tests.json").write_text(json.dumps({"tests": tests}, indent=1))
@@ -238,6 +263,9 @@ def main():
         "nuclear_ratio": nuclear, "nuclear_ratio_last_over_first": nuclear_slope,
         "reference": {"closure": closure, "variants_nb": dict(variants), "ep_nb": model_ep["total"],
                       "sartre_over_sqrt": ratio_sartre_sqrt},
+        "impulse_limit": {"estarlight_nb": impulse_printed, "expected_nb": impulse_expected, "ratio": impulse_ratio},
+        "transparency": {"w": w_transparency, "q2": q2_points,
+                         "rows": {label: {"glauber": t, "no_absorption": t0} for label, t, t0 in transparency}},
         "sartre_tables": {"grids": grids, "fraction_below_first_w2_centre": below_w2,
                           "fraction_below_first_t_centre": below_t, "w2_grid_points_in_range": grid_points},
         "sartre_coherent_fraction": float(np.mean(sartre["coherent"])),
@@ -299,11 +327,13 @@ def main():
     q2_centres = np.sqrt(q2_edges[1:] * q2_edges[:-1])
     fine_centres = np.sqrt(fine_q2[1:] * fine_q2[:-1])
     with np.errstate(divide="ignore", invalid="ignore"):
-        ax.plot(fine_centres, curves["impulse"]["q2"] / model_ep["q2"], color=INK2, lw=1.0, ls=(0, (1, 2)),
+        ax.plot(fine_centres, curves["impulse"]["q2_small_x"] / model_ep["q2_small_x"], color=INK2, lw=1.0, ls=(0, (1, 2)),
                 label="eSTARlight formulae, √ and no absorption")
-        ax.plot(fine_centres, curves["sqrt"]["q2"] / model_ep["q2"], color=COLOR["sqrt"], lw=1.6,
+        ax.plot(fine_centres, curves["sqrt"]["q2_small_x"] / model_ep["q2_small_x"], color=COLOR["sqrt"], lw=1.6,
                 label="eSTARlight formulae, √ of the Q² factor in σ(VN)")
-        ax.plot(fine_centres, curves["coded"]["q2"] / model_ep["q2"], color=INK, lw=1.0, ls=(0, (4, 2)),
+        ax.plot(fine_centres, curves["frozen"]["q2_small_x"] / model_ep["q2_small_x"], color=INK2, lw=1.0, ls=(0, (5, 1, 1, 1)),
+                label="eSTARlight formulae, absorption as at Q² = 0")
+        ax.plot(fine_centres, curves["coded"]["q2_small_x"] / model_ep["q2_small_x"], color=INK, lw=1.0, ls=(0, (4, 2)),
                 label="eSTARlight formulae, as coded")
     for g in generators:
         value, error = nuclear[g]
@@ -315,7 +345,7 @@ def main():
     ax.set_xlabel("Q² [GeV²]", fontsize=9, color=INK)
     ax.set_ylabel(f"σ(e{target['name']}, coherent) / σ(ep)", fontsize=9, color=INK)
     ax.set_title(f"Nuclear ratio, {SYMBOL[meson]}, {setup['ebeam']}×{setup['hbeam']} GeV, "
-                 f"{y_range[0]:g} < y < {y_range[1]:g}", fontsize=10, color=INK, loc="left")
+                 f"{y_range[0]:g} < y < {y_range[1]:g}, " + r"$x_{\mathbb{P}}$" + f" < {SMALL_X:g}", fontsize=10, color=INK, loc="left")
     ax.legend(fontsize=8, frameon=False)
     style_axes(ax)
     fig.savefig(out / "nuclear_ratio.png", dpi=110, bbox_inches="tight", facecolor=fig.get_facecolor())
@@ -337,8 +367,9 @@ def main():
           f"| reference calculation / eSTARlight, generated range | {closure:.4f} | within {CLOSURE_TOLERANCE:.0%} of 1 | {tests[0]['verdict']} |",
           f"| Sartre / eSTARlight, fiducial | {number(*ratio_fiducial)} | {band} | {tests[1]['verdict']} |",
           f"| Sartre / eSTARlight, highest Q² bin over lowest | {number(*shape)} | {SHAPE_BAND[0]:g}–{SHAPE_BAND[1]:g} | {tests[2]['verdict']} |",
-          f"| Sartre: σ(eA)/σ(ep), highest Q² bin over lowest | {number(*nuclear_slope['sartre'])} | ≥ {NUCLEAR_RATIO_MIN:g} | {tests[3]['verdict']} |",
-          f"| eSTARlight: σ(eA)/σ(ep), highest Q² bin over lowest | {number(*nuclear_slope['estarlight'])} | ≥ {NUCLEAR_RATIO_MIN:g} | {tests[4]['verdict']} |",
+          f"| eSTARlight without absorption / (A² × its e+p), generated range | {impulse_ratio:.3g} | within {IMPULSE_TOLERANCE:.0%} of 1 | {tests[3]['verdict']} |",
+          f"| Sartre: σ(eA)/σ(ep) at x_ℙ < {SMALL_X:g}, highest Q² bin over lowest | {number(*nuclear_slope['sartre'])} | ≥ {NUCLEAR_RATIO_MIN:g} | {tests[4]['verdict']} |",
+          f"| eSTARlight: σ(eA)/σ(ep) at x_ℙ < {SMALL_X:g}, highest Q² bin over lowest | {number(*nuclear_slope['estarlight'])} | ≥ {NUCLEAR_RATIO_MIN:g} | {tests[5]['verdict']} |",
           "", f"A check passes when its range is reached within {N_SIGMA:g} statistical errors.", "",
           "## Cross sections [nb]", "",
           "| | Sartre | eSTARlight | Sartre / eSTARlight |", "|---|---|---|---|",
@@ -348,7 +379,7 @@ def main():
           f"| σ(eA)/σ(ep) | {number(*ratio(*sigma['sartre', 'eA'], *sigma['sartre', 'ep']))} | "
           f"{number(*ratio(*sigma['estarlight', 'eA'], *sigma['estarlight', 'ep']))} | |",
           "", "![cross sections](cross_sections.png)", "",
-          "| Q² bin [GeV²] | Sartre [nb] | eSTARlight [nb] | Sartre / eSTARlight | Sartre σ(eA)/σ(ep) | eSTARlight σ(eA)/σ(ep) |",
+          f"| Q² bin [GeV²] | Sartre [nb] | eSTARlight [nb] | Sartre / eSTARlight | Sartre σ(eA)/σ(ep), x_ℙ < {SMALL_X:g} | eSTARlight σ(eA)/σ(ep), x_ℙ < {SMALL_X:g} |",
           "|---|---|---|---|---|---|"]
     for i in range(N_Q2_BINS):
         md.append(f"| {q2_edges[i]:.3g}–{q2_edges[i + 1]:.3g} | {number(spectra['sartre', 'eA']['q2'][0][i], spectra['sartre', 'eA']['q2'][1][i])} | "
@@ -371,6 +402,18 @@ def main():
     for label, value in variants:
         md.append(f"| {label} | {value:.4g} | {value / reference:.3g} | {sigma['sartre', 'eA'][0] / value:.3g} |")
     md += ["", f"e+p in the same calculation: {model_ep['total']:.4g} nb.", "",
+           "## Where the Q² factor goes", "",
+           "F(Q²) = (M²/(M²+Q²))ⁿ is the measured Q² dependence of σ(γ*p → Vp). In the Glauber calculation it can "
+           "scale σ(VN) by S and the γ*→V vertex by V; the e+p cross section is recovered when V²S² = F. "
+           f"Forward transparency T = dσ/dt(γ*A → VA) / (A² dσ/dt(γ*p → Vp)) at t = 0, W = {w_transparency:g} GeV, "
+           "with and without absorption (T = 1 without absorption, whatever the model):", "",
+           "| Q² [GeV²] | " + " | ".join(f"{q:.3g}" for q in q2_points) + " |", "|---|" + "---|" * len(q2_points)]
+    for label, with_glauber, without in transparency:
+        md.append(f"| {label} | " + " | ".join(f"{t:.3g}" for t in with_glauber) + " |")
+        md.append(f"| the same, no absorption | " + " | ".join(f"{t:.3g}" for t in without) + " |")
+    md += ["", f"eSTARlight itself with `SELECT_IMPULSE_VM = 1` prints {impulse_printed:.4g} nb in the generated range; "
+           f"A² times its forward e+p cross section, through its nuclear form factor, is {impulse_expected:.4g} nb "
+           f"(ratio {impulse_ratio:.3g}).", "",
            "## Sartre's amplitude tables against the generated range", "",
            "| table | Q² | W² | \\|t\\| |", "|---|---|---|---|"]
     for grid in grids:
