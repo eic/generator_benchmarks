@@ -1,0 +1,6 @@
+{
+  "name": "exclusive_vm",
+  "title": "Coherent exclusive vector mesons: Sartre vs eSTARlight",
+  "description": "Coherent e+A -> e' A' V cross sections of Sartre and eSTARlight in a common fiducial range (ePIC Early Science Report Fig. 15 and variations): integrated ratio, Q2 dependence of the ratio, Q2 dependence of each generator's nuclear ratio sigma(eA)/sigma(ep), and closure of a reference calculation of eSTARlight's formulae",
+  "target": "1.0"
+}

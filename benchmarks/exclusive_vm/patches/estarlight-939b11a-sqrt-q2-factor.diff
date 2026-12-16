@@ -1,0 +1,22 @@
+NOT APPLIED by the benchmark: the benchmark runs the container's unmodified e_starlight.
+
+What-if build used once for the analysis in README.md (finding 1): the Q2 factor
+F = (M^2/(M^2+Q2))^n of sigma(gamma* p -> V p) enters sigma(VN) as sqrt(F), as the
+optical theorem gives it, instead of F. Against eic/estarlight commit 939b11a.
+e+Au -> phi, 9x100 GeV, 1 < Q2 < 10 GeV2: "Total cross section" 89.933 nb -> 558.089 nb.
+
+  git clone https://github.com/eic/estarlight.git && cd estarlight && git checkout 939b11a
+  patch -p1 < estarlight-939b11a-sqrt-q2-factor.diff
+  cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 && cmake --build build
+
+--- a/src/photonNucleusCrossSection.cpp
++++ b/src/photonNucleusCrossSection.cpp
+@@ -298,7 +298,7 @@
+ 		// coherent AA interactions
+ 		// Calculate V.M.+proton cross section
+ 		// cs = sqrt(16. * pi * _vmPhotonCoupling * _slopeParameter * hbarc * hbarc * sigmagp(Wgp) / alpha);
+-		cs = getcsgA_Q2_dep(Q2) * sigma_N(Wgp); // Use member function instead
++		cs = std::sqrt(getcsgA_Q2_dep(Q2)) * sigma_N(Wgp);
+ 
+ 		// Calculate V.M.+nucleus cross section
+ 		cvma = sigma_A(cs, beam);

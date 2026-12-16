@@ -1,0 +1,20 @@
+bench:exclusive_vm:
+  extends: .det_benchmark
+  stage: benchmarks
+  timeout: 1 hours
+  script:
+    - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} exclusive_vm
+
+collect_results:exclusive_vm:
+  extends: .det_benchmark
+  stage: collect
+  needs:
+    - ["bench:exclusive_vm"]
+  # Sartre and eSTARlight differ beyond the benchmark's ranges in electroproduction (README.md); the
+  # job shows the benchmark result without blocking the pipeline
+  allow_failure: true
+  # Reads the benchmark job's results/ artifacts without Snakemake: in a fresh checkout the scripts are
+  # newer than results/, and Snakemake would rerun the whole benchmark here on one core.
+  script:
+    - cat results/exclusive_vm/summary.md
+    - python3 benchmarks/exclusive_vm/scripts/check.py results/exclusive_vm.json

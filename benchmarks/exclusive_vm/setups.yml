@@ -1,0 +1,88 @@
+# Setups of the exclusive vector-meson benchmark: Sartre against eSTARlight, coherent production.
+#
+#   target      nucleus (name as in Sartre's table index: e<name>), Z and A
+#   ebeam       electron beam energy [GeV]
+#   hbeam       hadron beam energy per nucleon [GeV]
+#   meson       phi or jpsi
+#   q2, y       fiducial range of the comparison; q2 is also the generation range of both generators
+#   sartre      dipole model, parameter set, the two corrections of the runcard (real part of the amplitude,
+#               skewedness) and the largest exponent lambda = dln(A)/dln(1/x) they are evaluated with
+#               (maxLambdaUsedInCorrections; Sartre's default is 0.65)
+#   ci          part of the default (CI) selection
+#
+# Every setup also runs both generators on e+p at the same energies (the nuclear ratio).
+# Names: e<target>_<meson>_<EBEAM>x<HBEAM>[_<Q2 range>].
+
+# ePIC Early Science Report (Zenodo 25020766), Fig. 15: Sartre runcard sartre_bsat_eAu_phi_9x100.txt
+# of eic/SARTREdataset; eSTARlight configured as in eic/eSTARLIGHT_MC_samples (quantum Glauber)
+eAu_phi_9x100:
+  target: {name: Au, Z: 79, A: 197}
+  ebeam: 9
+  hbeam: 100
+  meson: phi
+  q2: [1, 10]
+  y: [0.01, 0.85]
+  sartre: {model: bSat, parameter_set: KMW, real_amplitude: true, skewedness: true, max_lambda: 0.4}
+  ci: true
+
+# the same towards photoproduction, where the Q2 factor of the cross section approaches 1
+eAu_phi_9x100_lowQ2:
+  target: {name: Au, Z: 79, A: 197}
+  ebeam: 9
+  hbeam: 100
+  meson: phi
+  q2: [0.01, 1]
+  y: [0.01, 0.85]
+  sartre: {model: bSat, parameter_set: KMW, real_amplitude: true, skewedness: true, max_lambda: 0.4}
+  ci: true
+
+# J/psi: weak absorption at every Q2; corrections as in sartre_bnonsat_Au_jpsi_photo.txt
+eAu_jpsi_10x100:
+  target: {name: Au, Z: 79, A: 197}
+  ebeam: 10
+  hbeam: 100
+  meson: jpsi
+  q2: [1, 10]
+  y: [0.01, 0.85]
+  sartre: {model: bSat, parameter_set: KMW, real_amplitude: true, skewedness: false, max_lambda: 0.4}
+  ci: true
+
+eAu_jpsi_10x100_lowQ2:
+  target: {name: Au, Z: 79, A: 197}
+  ebeam: 10
+  hbeam: 100
+  meson: jpsi
+  q2: [0.01, 1]
+  y: [0.01, 0.85]
+  sartre: {model: bSat, parameter_set: KMW, real_amplitude: true, skewedness: false, max_lambda: 0.4}
+
+# Fig. 15 without saturation in the dipole model
+eAu_phi_9x100_bNonSat:
+  target: {name: Au, Z: 79, A: 197}
+  ebeam: 9
+  hbeam: 100
+  meson: phi
+  q2: [1, 10]
+  y: [0.01, 0.85]
+  sartre: {model: bNonSat, parameter_set: KMW, real_amplitude: true, skewedness: true, max_lambda: 0.4}
+
+# Fig. 15 without Sartre's two corrections
+eAu_phi_9x100_uncorrected:
+  target: {name: Au, Z: 79, A: 197}
+  ebeam: 9
+  hbeam: 100
+  meson: phi
+  q2: [1, 10]
+  y: [0.01, 0.85]
+  sartre: {model: bSat, parameter_set: KMW, real_amplitude: false, skewedness: false, max_lambda: 0.4}
+  ci: true
+
+# Fig. 15 with Sartre's default cap on lambda
+eAu_phi_9x100_lambda065:
+  target: {name: Au, Z: 79, A: 197}
+  ebeam: 9
+  hbeam: 100
+  meson: phi
+  q2: [1, 10]
+  y: [0.01, 0.85]
+  sartre: {model: bSat, parameter_set: KMW, real_amplitude: true, skewedness: true, max_lambda: 0.65}
