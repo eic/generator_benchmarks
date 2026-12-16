@@ -1,0 +1,387 @@
+# Exclusive vector-meson benchmark: coherent e+A -> e' A' V in Sartre and in eSTARlight.
+#
+# For every setup of setups.yml (target, beam energies, meson, Q2 range) four samples are generated,
+#   sartre_eA, sartre_ep, estarlight_eA, estarlight_ep,
+# plus eSTARlight's e+A cross section without absorption (estarlight_eA_impulse),
+# and compare.py puts the coherent cross sections side by side in the setup's fiducial range, next to
+# a reference calculation of eSTARlight's formulae (scripts/estarlight_model.py).
+#
+# eSTARlight comes with the container and runs unmodified. Sartre does not: it is built from its
+# release tag with patches/sartre-2.20.1-non-upc-nucleus.patch (start-up crash outside UPC mode, no
+# effect on results; README.md, Local patches), and its amplitude tables are downloaded from the
+# Sartre table server.
+#
+#   snakemake --cores 4 exclusive_vm                                    CI selection, 100000 events
+#   snakemake --cores 8 exclusive_vm --config EXCLUSIVE_VM_SETUPS=all
+#   snakemake --cores 4 results/exclusive_vm/eAu_phi_9x100/report.md    one setup
+#
+# See README.md for the options and the outputs.
+
+import re
+
+import yaml
+
+EXCLUSIVE_VM_DIR = "benchmarks/exclusive_vm"
+with open(f"{EXCLUSIVE_VM_DIR}/setups.yml") as setups_file:
+    EXCLUSIVE_VM_SETUPS = yaml.safe_load(setups_file)
+EXCLUSIVE_VM_SHARED_SCRIPTS = [f"{EXCLUSIVE_VM_DIR}/scripts/{name}.py" for name in ("estarlight_model", "events")]
+
+EXCLUSIVE_VM_N_EVENTS = int(config.get("EXCLUSIVE_VM_N_EVENTS", 100000))
+EXCLUSIVE_VM_SEED = int(config.get("EXCLUSIVE_VM_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+EXCLUSIVE_VM_SARTRE_VERSION = config.get("EXCLUSIVE_VM_SARTRE_VERSION", "2.20.1")
+EXCLUSIVE_VM_TABLE_SERVER = config.get("EXCLUSIVE_VM_TABLE_SERVER", "https://rhig.physics.yale.edu/~ullrich/sartre-tables")
+EXCLUSIVE_VM_SARTRE = "sim_output/exclusive_vm/sartre"   # source, build and installation (SARTRE_DIR = install/sartre)
+
+EXCLUSIVE_VM_MESON = {  # eSTARlight PROD_PID, Sartre vectorMesonId and the decay daughter of sartreMain (userInt)
+    "phi": {"pid": 333, "daughter": 321},
+    "jpsi": {"pid": 443, "daughter": 11},
+}
+ELECTRON_MASS, PROTON_MASS = 0.000510998928, 0.938272046   # eSTARlight's values
+
+
+def exclusive_vm_selection():
+    selection = str(config.get("EXCLUSIVE_VM_SETUPS", "ci"))
+    if selection == "ci":
+        return [setup for setup, options in EXCLUSIVE_VM_SETUPS.items() if options.get("ci")]
+    if selection == "all":
+        return list(EXCLUSIVE_VM_SETUPS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in EXCLUSIVE_VM_SETUPS]
+    if unknown:
+        raise ValueError(f"EXCLUSIVE_VM_SETUPS: unknown setups {unknown}; see {EXCLUSIVE_VM_DIR}/setups.yml")
+    return names
+
+
+def exclusive_vm_target(wildcards):
+    """Name, Z and A of the sample's target: the setup's nucleus, or the proton."""
+    if wildcards.TARGET == "ep":
+        return {"name": "p", "Z": 1, "A": 1}
+    return EXCLUSIVE_VM_SETUPS[wildcards.SETUP]["target"]
+
+
+def exclusive_vm_table_sets(wildcards):
+    """Table sets (system-model-particle-parameterset) a Sartre sample reads; the corrections of an
+    e+A sample take their exponents from the proton tables."""
+    setup = EXCLUSIVE_VM_SETUPS[wildcards.SETUP]
+    sartre = setup["sartre"]
+    systems = ["ep"] if wildcards.TARGET == "ep" else [f"e{setup['target']['name']}", "ep"]
+    return [f"{system}-{sartre['model']}-{setup['meson']}-{sartre['parameter_set']}" for system in systems]
+
+
+def exclusive_vm_table_dir(wildcards):
+    setup = EXCLUSIVE_VM_SETUPS[wildcards.SETUP]
+    return (f"{EXCLUSIVE_VM_SARTRE}/install/sartre/tables/{exclusive_vm_target(wildcards)['A']}/"
+            f"{setup['sartre']['model']}/{EXCLUSIVE_VM_MESON[setup['meson']]['pid']}")
+
+
+wildcard_constraints:
+    SETUP="|".join(re.escape(k) for k in EXCLUSIVE_VM_SETUPS),
+    TARGET="eA|ep",
+    TABLESET=r"[A-Za-z]+-[A-Za-z]+-[a-z]+-[A-Z]+",
+
+
+rule exclusive_vm_sartre_build:
+    """Sartre at its release tag with the benchmark's patch, and its example main program."""
+    input:
+        patch=f"{EXCLUSIVE_VM_DIR}/patches/sartre-2.20.1-non-upc-nucleus.patch",
+    output:
+        main=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/sartreMain",
+        inspector=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/tableInspector",
+    log:
+        "logs/exclusive_vm/sartre_build.log",
+    params:
+        url=config.get("EXCLUSIVE_VM_SARTRE_URL", "https://github.com/tobiastoll/sartre.git"),
+        version=EXCLUSIVE_VM_SARTRE_VERSION,
+        dir=EXCLUSIVE_VM_SARTRE,
+    threads: 4
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+exec > {log} 2>&1
+rm -rf {params.dir}
+mkdir -p {params.dir}
+git clone --depth 1 --branch {params.version} {params.url} {params.dir}/src
+git -C {params.dir}/src rev-parse HEAD
+patch -d {params.dir}/src -p1 < {input.patch}
+export SARTRE_DIR=$PWD/{params.dir}/install/sartre
+cmake -S {params.dir}/src -B {params.dir}/build -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=$PWD/{params.dir}/install -DENABLE_INCLUSIVE_DIFFRACTION=OFF
+cmake --build {params.dir}/build -j {threads}
+cmake --install {params.dir}/build
+cmake -S $SARTRE_DIR/examples -B {params.dir}/build-examples -DCMAKE_BUILD_TYPE=Release
+cmake --build {params.dir}/build-examples -j {threads} --target sartreMain
+cp {params.dir}/build-examples/sartreMain {output.main}
+"""
+
+
+rule exclusive_vm_sartre_fetch_tables:
+    """One table bundle of the Sartre table server, found through its index."""
+    output:
+        "sim_output/exclusive_vm/sartre_tables/{TABLESET}.tar.gz",
+    params:
+        server=EXCLUSIVE_VM_TABLE_SERVER,
+        system=lambda w: w.TABLESET.split("-")[0],
+        model=lambda w: w.TABLESET.split("-")[1],
+        particle=lambda w: w.TABLESET.split("-")[2],
+        parameter_set=lambda w: w.TABLESET.split("-")[3],
+    cache: True
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+archive=$(curl -fsSL --retry 3 {params.server}/tableIndex.csv | tr -d '\\r' | awk -F, \
+  -v sys={params.system} -v model={params.model} -v particle={params.particle} -v pset={params.parameter_set} \
+  '$1 == sys && $2 == model && $3 == particle && $4 == pset && tolower($5) == "false" {{ print $NF }}')
+if [ -z "$archive" ]; then
+  echo "no non-UPC table bundle {wildcards.TABLESET} in {params.server}/tableIndex.csv" >&2
+  exit 1
+fi
+curl -fsSL --retry 3 --output {output} {params.server}/$archive
+"""
+
+
+rule exclusive_vm_sartre_install_tables:
+    input:
+        tarball="sim_output/exclusive_vm/sartre_tables/{TABLESET}.tar.gz",
+        sartre=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/sartreMain",
+    output:
+        touch(f"{EXCLUSIVE_VM_SARTRE}/install/sartre/tables/{{TABLESET}}.installed"),
+    params:
+        tables=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/tables",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+tar xzf {input.tarball} -C {params.tables}
+"""
+
+
+rule exclusive_vm_sartre_runcard:
+    """The settings of eic/SARTREdataset runcards/sartre_bsat_eAu_phi_9x100.txt, per setup."""
+    output:
+        "sim_output/exclusive_vm/{SETUP}/sartre_{TARGET}/runcard.txt",
+    params:
+        ebeam=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["ebeam"],
+        hbeam=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["hbeam"],
+        A=lambda w: exclusive_vm_target(w)["A"],
+        model=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["sartre"]["model"],
+        parameter_set=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["sartre"]["parameter_set"],
+        pid=lambda w: EXCLUSIVE_VM_MESON[EXCLUSIVE_VM_SETUPS[w.SETUP]["meson"]]["pid"],
+        daughter=lambda w: EXCLUSIVE_VM_MESON[EXCLUSIVE_VM_SETUPS[w.SETUP]["meson"]]["daughter"],
+        q2min=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["q2"][0],
+        q2max=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["q2"][1],
+        real=lambda w: str(bool(EXCLUSIVE_VM_SETUPS[w.SETUP]["sartre"]["real_amplitude"])).lower(),
+        skew=lambda w: str(bool(EXCLUSIVE_VM_SETUPS[w.SETUP]["sartre"]["skewedness"])).lower(),
+        max_lambda=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["sartre"]["max_lambda"],
+        nevents=EXCLUSIVE_VM_N_EVENTS,
+        seed=EXCLUSIVE_VM_SEED,
+    shell: """
+cat > {output} <<EOF
+# exclusive_vm benchmark: {wildcards.SETUP}, {wildcards.TARGET}
+eBeamEnergy = {params.ebeam}
+hBeamEnergy = {params.hbeam}
+A = {params.A}
+UPC = false
+numberOfEvents = {params.nevents}
+timesToShow = 4
+verbose = true
+verboseLevel = 1
+rootfile = sartre.root
+dipoleModel = {params.model}
+dipoleModelParameterSet = {params.parameter_set}
+vectorMesonId = {params.pid}
+tableSetType = total_and_coherent
+userInt = {params.daughter}
+Q2min = {params.q2min}
+Q2max = {params.q2max}
+Wmin = 1000000
+Wmax = 0
+correctForRealAmplitude = {params.real}
+correctSkewedness = {params.skew}
+maxLambdaUsedInCorrections = {params.max_lambda}
+enableNuclearBreakup = false
+maxNuclearExcitationEnergy = 3.0
+applyPhotonFlux = true
+seed = {params.seed}
+EOF
+"""
+
+
+rule exclusive_vm_sartre:
+    input:
+        runcard="sim_output/exclusive_vm/{SETUP}/sartre_{TARGET}/runcard.txt",
+        main=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/sartreMain",
+        inspector=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/tableInspector",
+        tables=lambda w: expand(f"{EXCLUSIVE_VM_SARTRE}/install/sartre/tables/{{TABLESET}}.installed",
+                                TABLESET=exclusive_vm_table_sets(w)),
+    output:
+        root="sim_output/exclusive_vm/{SETUP}/sartre_{TARGET}/sartre.root",
+        log="sim_output/exclusive_vm/{SETUP}/sartre_{TARGET}/sartre.log",
+        tables="sim_output/exclusive_vm/{SETUP}/sartre_{TARGET}/tables.txt",
+    log:
+        "logs/exclusive_vm/{SETUP}/sartre_{TARGET}.log",
+    params:
+        sartre=f"{EXCLUSIVE_VM_SARTRE}/install/sartre",
+        table_dir=exclusive_vm_table_dir,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+export SARTRE_DIR=$PWD/{params.sartre}
+$SARTRE_DIR/bin/sartreMain {input.runcard} {output.root} > {log} 2>&1
+cp {log} {output.log}
+# grids of the amplitude tables the sample was generated from
+for table in {params.table_dir}/*mean_A-T*.root; do
+  $SARTRE_DIR/bin/tableInspector $table
+done > {output.tables} 2>&1
+"""
+
+
+rule exclusive_vm_estarlight:
+    """eSTARlight configured as eic/eSTARLIGHT_MC_samples (coherent narrow resonance, quantum Glauber)."""
+    output:
+        events="sim_output/exclusive_vm/{SETUP}/estarlight_{TARGET}/slight.out",
+        log="sim_output/exclusive_vm/{SETUP}/estarlight_{TARGET}/slight.log",
+        config="sim_output/exclusive_vm/{SETUP}/estarlight_{TARGET}/slight.in",
+    log:
+        "logs/exclusive_vm/{SETUP}/estarlight_{TARGET}.log",
+    params:
+        dir="sim_output/exclusive_vm/{SETUP}/estarlight_{TARGET}",
+        Z=lambda w: exclusive_vm_target(w)["Z"],
+        A=lambda w: exclusive_vm_target(w)["A"],
+        electron_gamma=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["ebeam"] / ELECTRON_MASS,
+        target_gamma=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["hbeam"] / PROTON_MASS,
+        pid=lambda w: EXCLUSIVE_VM_MESON[EXCLUSIVE_VM_SETUPS[w.SETUP]["meson"]]["pid"],
+        q2min=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["q2"][0],
+        q2max=lambda w: EXCLUSIVE_VM_SETUPS[w.SETUP]["q2"][1],
+        nevents=EXCLUSIVE_VM_N_EVENTS,
+        seed=EXCLUSIVE_VM_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cat > {output.config} <<EOF
+baseFileName = slight
+TARGET_BEAM_Z = {params.Z}
+TARGET_BEAM_A = {params.A}
+ELECTRON_BEAM_GAMMA = {params.electron_gamma}
+TARGET_BEAM_GAMMA = {params.target_gamma}
+W_MAX = -1
+W_MIN = -1
+W_N_BINS = 50
+W_GP_MAX = -1
+W_GP_MIN = -1
+EGA_N_BINS = 400
+CUT_PT = 0
+PT_MIN = 1.0
+PT_MAX = 3.0
+PROD_MODE = 12
+N_EVENTS = {params.nevents}
+PROD_PID = {params.pid}
+RND_SEED = {params.seed}
+BREAKUP_MODE = 5
+OUTPUT_FORMAT = 0
+MIN_GAMMA_Q2 = {params.q2min}
+MAX_GAMMA_Q2 = {params.q2max}
+QUANTUM_GLAUBER = 1
+SELECT_IMPULSE_VM = 0
+EOF
+(cd {params.dir} && e_starlight) > {log} 2>&1
+cp {log} {output.log}
+"""
+
+
+rule exclusive_vm_estarlight_impulse:
+    """The e+A sample's configuration without absorption (sigma(VA) = A sigma(VN)): only the printed
+    cross section is used, as a consistency check of eSTARlight against its own e+p cross section."""
+    input:
+        config="sim_output/exclusive_vm/{SETUP}/estarlight_eA/slight.in",
+    output:
+        log="sim_output/exclusive_vm/{SETUP}/estarlight_eA_impulse/slight.log",
+        config="sim_output/exclusive_vm/{SETUP}/estarlight_eA_impulse/slight.in",
+    log:
+        "logs/exclusive_vm/{SETUP}/estarlight_eA_impulse.log",
+    params:
+        dir="sim_output/exclusive_vm/{SETUP}/estarlight_eA_impulse",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+sed -e 's/^N_EVENTS = .*/N_EVENTS = 1000/' -e 's/^SELECT_IMPULSE_VM = .*/SELECT_IMPULSE_VM = 1/' {input.config} > {output.config}
+grep -q '^SELECT_IMPULSE_VM = 1$' {output.config}
+(cd {params.dir} && e_starlight) > {log} 2>&1
+cp {log} {output.log}
+"""
+
+
+rule exclusive_vm_compare:
+    input:
+        estarlight_impulse="sim_output/exclusive_vm/{SETUP}/estarlight_eA_impulse/slight.log",
+        sartre=expand("sim_output/exclusive_vm/{{SETUP}}/sartre_{TARGET}/sartre.root", TARGET=["eA", "ep"]),
+        sartre_tables="sim_output/exclusive_vm/{SETUP}/sartre_eA/tables.txt",
+        sartre_logs=expand("sim_output/exclusive_vm/{{SETUP}}/sartre_{TARGET}/sartre.log", TARGET=["eA", "ep"]),
+        estarlight=expand("sim_output/exclusive_vm/{{SETUP}}/estarlight_{TARGET}/slight.out", TARGET=["eA", "ep"]),
+        estarlight_logs=expand("sim_output/exclusive_vm/{{SETUP}}/estarlight_{TARGET}/slight.log", TARGET=["eA", "ep"]),
+        setups=f"{EXCLUSIVE_VM_DIR}/setups.yml",
+        script=f"{EXCLUSIVE_VM_DIR}/scripts/compare.py",
+        shared=EXCLUSIVE_VM_SHARED_SCRIPTS,
+    output:
+        "results/exclusive_vm/{SETUP}/report.md",
+        "results/exclusive_vm/{SETUP}/tests.json",
+        "results/exclusive_vm/{SETUP}/comparison.json",
+        "results/exclusive_vm/{SETUP}/cross_sections.png",
+        "results/exclusive_vm/{SETUP}/nuclear_ratio.png",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --setups {input.setups} --setup {wildcards.SETUP} \
+  --sim sim_output/exclusive_vm/{wildcards.SETUP} \
+  --out results/exclusive_vm/{wildcards.SETUP}
+"""
+
+
+rule exclusive_vm_versions:
+    input:
+        f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/sartreMain",
+        lambda w: expand("sim_output/exclusive_vm/{SETUP}/sartre_eA/tables.txt", SETUP=exclusive_vm_selection()),
+    output:
+        "results/exclusive_vm/versions.txt",
+    params:
+        sartre=EXCLUSIVE_VM_SARTRE,
+        version=EXCLUSIVE_VM_SARTRE_VERSION,
+        server=EXCLUSIVE_VM_TABLE_SERVER,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+# e_starlight without a configuration names its build directory, which carries the version
+estarlight=$( (cd $(mktemp -d) && e_starlight 2>&1 || true) | grep -o 'spack-stage-estarlight-[0-9.]*[0-9]' | head -n 1 || true)
+{{
+  echo "Sartre: tag {params.version}, commit $(git -C {params.sartre}/src rev-parse --short HEAD), patched (patches/)"
+  echo "Sartre tables: {params.server}"
+  ls sim_output/exclusive_vm/sartre_tables/ | sed 's/^/  /'
+  echo "eSTARlight: ${{estarlight#spack-stage-estarlight-}} ($(command -v e_starlight))"
+  head -n 3 /etc/jug_info 2>/dev/null || true
+}} > {output}
+"""
+
+
+rule exclusive_vm_summary:
+    input:
+        lambda w: expand("results/exclusive_vm/{SETUP}/report.md", SETUP=exclusive_vm_selection()),
+        "results/exclusive_vm/versions.txt",
+        definition=f"{EXCLUSIVE_VM_DIR}/benchmark.json",
+        script=f"{EXCLUSIVE_VM_DIR}/scripts/summary.py",
+    output:
+        "results/exclusive_vm/summary.md",
+        "results/exclusive_vm.json",
+    params:
+        setups=lambda w: " ".join(exclusive_vm_selection()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --benchmark {input.definition} --results results/exclusive_vm \
+  --output results/exclusive_vm.json {params.setups}
+"""
+
+
+rule exclusive_vm:
+    """Entry point: every selected setup, summarized in results/exclusive_vm/summary.md."""
+    input:
+        "results/exclusive_vm/summary.md",
+    message:
+        "See results/exclusive_vm/summary.md"
+
+
+rule exclusive_vm_check:
+    """Fail (non-zero exit) unless the benchmark result is pass. The CI collect job runs check.py directly."""
+    input:
+        result="results/exclusive_vm.json",
+        script=f"{EXCLUSIVE_VM_DIR}/scripts/check.py",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: "python3 {input.script} {input.result}"
