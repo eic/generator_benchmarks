@@ -1,7 +1,7 @@
 bench:photoproduction:
   extends: .det_benchmark
   stage: benchmarks
-  timeout: 2 hours
+  timeout: 3 hours
   script:
     - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} photoproduction
 
