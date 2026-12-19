@@ -1,0 +1,254 @@
+# Photoproduction benchmark: Pythia6 (pythia6-eic, EIC tune) and Pythia8 at low Q2, against HERA data.
+#
+# For every setup of setups.yml (a beam configuration) each of its samples (disjoint ranges of Q2) is
+# generated with every generator configuration of generators.yml and passed through Rivet on the fly
+# (no event files are kept):
+#   pythia6      pythia6-eic with the ePIC early-science steering card (cards/pythia6_eic.card)
+#   pythia8      photoproduction (cards/pythia8_photoproduction.cmnd) below Q2 = 1 GeV^2,
+#                the ePIC campaign's DIS settings (cards/pythia8_dis.cmnd) above
+#   pythia8_q2   the same with the DIS factorization scale Q2 instead of Pythia8's default pT2
+#   sherpa       Sherpa at leading order: DIS above Q2 = 1 GeV^2 and hard photoproduction (two jets),
+#                where the Sherpa on PATH can (cards/sherpa_*.yaml); it has no minimum-bias photoproduction
+# The report compares the cross sections with the measured sigma(gamma p) and F2 and the hadronic final
+# state with H1 and ZEUS photoproduction data, and shows what the differences mean at the EIC.
+#
+#   snakemake --cores 4 photoproduction                                    CI selection
+#   snakemake --cores 8 photoproduction --config PHOTOPRODUCTION_SETUPS=all PHOTOPRODUCTION_N_EVENTS=1000000
+#   snakemake --cores 4 photoproduction --config PHOTOPRODUCTION_GENERATORS=pythia6,pythia6_dis4,pythia8
+#   snakemake --cores 4 results/photoproduction/eic_9x130/report.md        one setup
+#
+# See README.md for the options and the outputs.
+
+import re
+
+import yaml
+
+PHOTOPRODUCTION_DIR = "benchmarks/photoproduction"
+with open(f"{PHOTOPRODUCTION_DIR}/setups.yml") as setups_file:
+    PHOTOPRODUCTION_SETUPS = yaml.safe_load(setups_file)
+with open(f"{PHOTOPRODUCTION_DIR}/generators.yml") as generators_file:
+    PHOTOPRODUCTION_CONFIGURATIONS = yaml.safe_load(generators_file)
+
+# Events of a sample with events: 1 in setups.yml
+PHOTOPRODUCTION_N_EVENTS = int(config.get("PHOTOPRODUCTION_N_EVENTS", 250000))
+# Pythia8 and Sherpa seed; pythia6-eic seeds itself from /dev/urandom (the seed is in the report)
+PHOTOPRODUCTION_SEED = int(config.get("PHOTOPRODUCTION_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+PHOTOPRODUCTION_BIN = "sim_output/photoproduction/bin"
+
+# The wildcards of this benchmark (BEAMS: a setup of setups.yml, RANGE: one of its samples)
+PHOTOPRODUCTION_WILDCARDS = {
+    "BEAMS": "|".join(re.escape(k) for k in PHOTOPRODUCTION_SETUPS),
+    "GENERATOR": "|".join(re.escape(k) for k in PHOTOPRODUCTION_CONFIGURATIONS),
+    "RANGE": "|".join(sorted({re.escape(s) for o in PHOTOPRODUCTION_SETUPS.values() for s in o["samples"]})),
+}
+
+
+def photoproduction_selection():
+    selection = str(config.get("PHOTOPRODUCTION_SETUPS", "ci"))
+    if selection == "ci":
+        return [setup for setup, options in PHOTOPRODUCTION_SETUPS.items() if options.get("ci")]
+    if selection == "all":
+        return list(PHOTOPRODUCTION_SETUPS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in PHOTOPRODUCTION_SETUPS]
+    if unknown:
+        raise ValueError(f"PHOTOPRODUCTION_SETUPS: unknown setups {unknown}; see {PHOTOPRODUCTION_DIR}/setups.yml")
+    return names
+
+
+def photoproduction_generators():
+    """The generator configurations to compare, in the order of generators.yml."""
+    selection = str(config.get("PHOTOPRODUCTION_GENERATORS", "default"))
+    if selection == "default":
+        return [name for name, options in PHOTOPRODUCTION_CONFIGURATIONS.items() if options.get("default")]
+    if selection == "all":
+        return list(PHOTOPRODUCTION_CONFIGURATIONS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in PHOTOPRODUCTION_CONFIGURATIONS]
+    if unknown:
+        raise ValueError(f"PHOTOPRODUCTION_GENERATORS: unknown {unknown}; see {PHOTOPRODUCTION_DIR}/generators.yml")
+    return [name for name in PHOTOPRODUCTION_CONFIGURATIONS if name in names]
+
+
+def photoproduction_source(generator, process):
+    """The configuration whose sample the generator uses for the process: a variant shares what it does not change."""
+    options = PHOTOPRODUCTION_CONFIGURATIONS[generator]
+    if "like" in options and process not in options.get("processes", []):
+        return photoproduction_source(options["like"], process)
+    return generator
+
+
+def photoproduction_samples(wildcards, extension):
+    samples = PHOTOPRODUCTION_SETUPS[wildcards.BEAMS]["samples"]
+    files = [
+        f"sim_output/photoproduction/{wildcards.BEAMS}/{photoproduction_source(generator, options['process'])}_{sample}.{extension}"
+        for generator in photoproduction_generators()
+        for sample, options in samples.items()
+    ]
+    return list(dict.fromkeys(files))
+
+
+rule photoproduction_pythia6:
+    """pythia6-eic: the one on PATH, else built from PYTHIA-RAD-CORR 1.3.0 (about a minute)."""
+    input:
+        script=f"{PHOTOPRODUCTION_DIR}/scripts/build_pythia6.sh",
+    output:
+        exe=f"{PHOTOPRODUCTION_BIN}/pythia6-eic",
+        version="sim_output/photoproduction/build/pythia6/version.txt",
+    log:
+        "logs/photoproduction/build_pythia6.log",
+    threads: 4
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+BUILD_JOBS={threads} bash {input.script} sim_output/photoproduction/build/pythia6 {output.exe} > {log} 2>&1
+"""
+
+
+rule photoproduction_pythia8:
+    """Pythia8 with a steering file, HepMC3 output and a JSON summary of the cross sections."""
+    input:
+        f"{PHOTOPRODUCTION_DIR}/scripts/pythia8_hepmc.cc",
+    output:
+        f"{PHOTOPRODUCTION_BIN}/pythia8_hepmc",
+    log:
+        "logs/photoproduction/build_pythia8.log",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+${{CXX:-c++}} -O2 -std=c++17 {input} -o {output} \
+  $(pythia8-config --cxxflags) $(HepMC3-config --cflags) \
+  $(pythia8-config --ldflags) -Wl,-rpath,$(pythia8-config --libdir) \
+  $(HepMC3-config --ldflags) -Wl,-rpath,$(HepMC3-config --libdir) > {log} 2>&1
+"""
+
+
+rule photoproduction_rivet_plugin:
+    input:
+        source=f"{PHOTOPRODUCTION_DIR}/analysis/MC_EIC_LOWQ2.cc",
+        info=f"{PHOTOPRODUCTION_DIR}/analysis/MC_EIC_LOWQ2.info",
+    output:
+        plugin="sim_output/photoproduction/rivet/RivetMC_EIC_LOWQ2.so",
+        info="sim_output/photoproduction/rivet/MC_EIC_LOWQ2.info",
+    log:
+        "logs/photoproduction/build_rivet_plugin.log",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+rivet-build {output.plugin} {input.source} > {log} 2>&1
+cp {input.info} {output.info}
+"""
+
+
+rule photoproduction_sample:
+    """One sample of one generator, piped into Rivet: histograms (.yoda) and cross sections (.json)."""
+    input:
+        exe=lambda w: {
+            "pythia6": [f"{PHOTOPRODUCTION_BIN}/pythia6-eic"],
+            "pythia8": [f"{PHOTOPRODUCTION_BIN}/pythia8_hepmc"],
+            "sherpa": [],  # the Sherpa on PATH, if any
+        }[PHOTOPRODUCTION_CONFIGURATIONS[w.GENERATOR]["program"]],
+        plugin="sim_output/photoproduction/rivet/RivetMC_EIC_LOWQ2.so",
+        setups=f"{PHOTOPRODUCTION_DIR}/setups.yml",
+        generators=f"{PHOTOPRODUCTION_DIR}/generators.yml",
+        cards=[f"{PHOTOPRODUCTION_DIR}/cards/{name}" for name in
+               ("pythia6_eic.card", "pythia8_photoproduction.cmnd", "pythia8_dis.cmnd", "sherpa_dis.yaml",
+                "sherpa_photoproduction_resolved.yaml", "sherpa_photoproduction_direct.yaml")],
+        script=f"{PHOTOPRODUCTION_DIR}/scripts/run_sample.py",
+        converters=[f"{PHOTOPRODUCTION_DIR}/scripts/{name}_hepmc.py" for name in ("pythia6", "sherpa")],
+    output:
+        "sim_output/photoproduction/{BEAMS}/{GENERATOR}_{RANGE}.yoda",
+        "sim_output/photoproduction/{BEAMS}/{GENERATOR}_{RANGE}.json",
+    log:
+        "logs/photoproduction/{BEAMS}/{GENERATOR}_{RANGE}.log",
+    wildcard_constraints:
+        **PHOTOPRODUCTION_WILDCARDS,
+    params:
+        events=lambda w: int(PHOTOPRODUCTION_N_EVENTS * PHOTOPRODUCTION_SETUPS[w.BEAMS]["samples"][w.RANGE].get("events", 1)),
+        seed=PHOTOPRODUCTION_SEED,
+    threads: 2
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --setups {input.setups} --generators {input.generators} \
+  --setup {wildcards.BEAMS} --sample {wildcards.RANGE} --generator {wildcards.GENERATOR} --events {params.events} --seed {params.seed} \
+  --cards {PHOTOPRODUCTION_DIR}/cards --bin {PHOTOPRODUCTION_BIN} --rivet-path sim_output/photoproduction/rivet \
+  --out sim_output/photoproduction/{wildcards.BEAMS}/{wildcards.GENERATOR}_{wildcards.RANGE} > {log} 2>&1
+"""
+
+
+rule photoproduction_report:
+    input:
+        lambda w: photoproduction_samples(w, "yoda"),
+        lambda w: photoproduction_samples(w, "json"),
+        setups=f"{PHOTOPRODUCTION_DIR}/setups.yml",
+        generators=f"{PHOTOPRODUCTION_DIR}/generators.yml",
+        script=f"{PHOTOPRODUCTION_DIR}/scripts/report.py",
+        shared=[f"{PHOTOPRODUCTION_DIR}/scripts/{name}.py" for name in ("histograms", "reference", "run_sample", "sherpa_hepmc")],
+    output:
+        "results/photoproduction/{BEAMS}/report.md",
+        "results/photoproduction/{BEAMS}/tests.json",
+    log:
+        "logs/photoproduction/{BEAMS}/report.log",
+    wildcard_constraints:
+        **PHOTOPRODUCTION_WILDCARDS,
+    params:
+        generators=lambda w: " ".join(photoproduction_generators()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --setups {input.setups} --generators-file {input.generators} \
+  --generators {params.generators} --setup {wildcards.BEAMS} \
+  --input sim_output/photoproduction/{wildcards.BEAMS} --output results/photoproduction/{wildcards.BEAMS} 2>&1 | tee {log}
+"""
+
+
+rule photoproduction_versions:
+    input:
+        "sim_output/photoproduction/build/pythia6/version.txt",
+    output:
+        "results/photoproduction/versions.txt",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+{{
+  cat {input}
+  echo "pythia8-config --version: $(pythia8-config --version 2>&1 | head -n 1)"
+  echo "rivet --version: $(rivet --version 2>&1 | head -n 1)"
+  echo "Sherpa-config --version: $(Sherpa-config --version 2>&1 | head -n 1)"
+  echo "container (/etc/jug_info):"
+  head -n 20 /etc/jug_info 2>/dev/null || echo "  (not found)"
+}} > {output}
+"""
+
+
+rule photoproduction_summary:
+    input:
+        lambda w: expand("results/photoproduction/{BEAMS}/report.md", BEAMS=photoproduction_selection()),
+        "results/photoproduction/versions.txt",
+        definition=f"{PHOTOPRODUCTION_DIR}/benchmark.json",
+        generators=f"{PHOTOPRODUCTION_DIR}/generators.yml",
+        script=f"{PHOTOPRODUCTION_DIR}/scripts/summary.py",
+    output:
+        "results/photoproduction/summary.md",
+        "results/photoproduction.json",
+    params:
+        setups=lambda w: " ".join(photoproduction_selection()),
+        generators=lambda w: " ".join(photoproduction_generators()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --benchmark {input.definition} --results results/photoproduction \
+  --generators-file {input.generators} --generators {params.generators} \
+  --output results/photoproduction.json {params.setups}
+"""
+
+
+rule photoproduction:
+    """Entry point: every selected setup, summarized in results/photoproduction/summary.md."""
+    input:
+        "results/photoproduction/summary.md",
+    message:
+        "See results/photoproduction/summary.md"
+
+
+rule photoproduction_check:
+    """Fail (non-zero exit) unless the benchmark result is pass. The CI collect job runs check.py directly."""
+    input:
+        result="results/photoproduction.json",
+        script=f"{PHOTOPRODUCTION_DIR}/scripts/check.py",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: "python3 {input.script} {input.result}"
