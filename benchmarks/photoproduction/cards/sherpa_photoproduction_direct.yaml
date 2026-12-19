@@ -1,0 +1,24 @@
+# Sherpa: hard photoproduction at leading order, direct photon (gamma parton -> 2 jets); see
+# sherpa_photoproduction_resolved.yaml, to which this run is added.
+
+BEAM_SPECTRA: [EPA, Monochromatic]
+PDF_LIBRARY: NNPDFSherpa
+PDF_SET: [None, NNPDF31_nnlo_as_0118_mc]
+MPI_PDF_LIBRARY: NNPDFSherpa
+MPI_PDF_SET: [None, NNPDF31_nnlo_as_0118_mc]
+
+# Sherpa's own alpha_s running (its NNPDF interface has none), with the value and order of the PDF,
+# as in Sherpa's photoproduction examples
+ALPHAS(MZ): 0.118
+ORDER_ALPHAS: 2
+ALPHAS: {USE_PDF: 0}
+
+ME_GENERATORS: [Comix]
+MI_HANDLER: None
+
+SELECTORS:
+  - NJetFinder: {N: 2, PTMin: 2.0, R: 1.0, Exp: 1}
+
+PROCESSES:
+  - 22 93 -> 93 93:
+      Order: {QCD: 1, EW: 1}

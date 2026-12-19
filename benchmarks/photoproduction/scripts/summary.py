@@ -70,7 +70,7 @@ def main():
     for g in args.generators:
         own = [t for t in tests if t["generator"] == g]
         counts.append(f"| {titles[g]} | {sum(t['result'] == 'pass' for t in own)} of {len(own)} |")
-    md = ["# Photoproduction and low Q²: Pythia6 and Pythia8 against HERA data", "",
+    md = ["# Photoproduction and low Q²: Pythia6, Pythia8 and Sherpa against HERA data", "",
           f"{result['n_pass']} of {result['n_tests']} checks pass over {len(args.setups)} setups "
           f"(benchmark result: **{result['result']}**, target pass fraction {result['target']}). "
           "Each setup's page has the numbers and figures.", "",
@@ -79,7 +79,7 @@ def main():
           "(the generator is above or below the reference), *differ* (the shape differs). Cross sections are "
           "compared within 20 % (σ(γp): 2 standard deviations of the measurement), distributions by χ²/ndf < 4 "
           "or a mean deviation below 20 %. –: the generator shares these samples with the configuration it is a "
-          "variant of.", ""]
+          "variant of, or does not provide them (Sherpa: hard processes only; see the setup's page).", ""]
     (results_dir / "summary.md").write_text("\n".join(md), encoding="utf-8")
     print("\n".join(md))
 

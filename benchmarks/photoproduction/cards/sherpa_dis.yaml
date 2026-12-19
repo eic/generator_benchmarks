@@ -1,0 +1,26 @@
+# Sherpa: neutral-current DIS at leading order, e q -> e q with the parton shower (no higher multiplicities
+# merged, as Pythia6 and Pythia8 here). Beams, the Q2 range, the number of events, the seed and the
+# output are appended by scripts/sherpa_hepmc.py; LEPTON there is the beam lepton.
+#
+# Sherpa needs the lepton as beam 1 (along +z); sherpa_hepmc.py mirrors the events to the HERA and EIC
+# convention (hadron beam along +z).
+
+# Sherpa's default proton PDF, PDF4LHC21_40_pdfas, needs LHAPDF data. NNPDF31_nnlo_as_0118_mc ships
+# with Sherpa (it is the set of its underlying-event tune) and is read by its own interface.
+PDF_LIBRARY: NNPDFSherpa
+PDF_SET: [None, NNPDF31_nnlo_as_0118_mc]
+MPI_PDF_LIBRARY: NNPDFSherpa
+MPI_PDF_SET: [None, NNPDF31_nnlo_as_0118_mc]
+
+# Sherpa's own alpha_s running (its NNPDF interface has none), with the value and order of the PDF,
+# as in Sherpa's photoproduction examples
+ALPHAS(MZ): 0.118
+ORDER_ALPHAS: 2
+ALPHAS: {USE_PDF: 0}
+
+ME_GENERATORS: [Comix]
+MI_HANDLER: None
+
+PROCESSES:
+  - LEPTON 93 -> LEPTON 93:
+      Order: {QCD: 0, EW: 2}

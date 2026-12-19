@@ -70,9 +70,11 @@ class Samples:
         return None
 
     def get(self, analysis, name, samples=None):
-        """The histogram summed over the samples that have it (all are cross sections, so they add)."""
+        """The histogram summed over the samples that have it (all are cross sections, so they add); None without any."""
         total = None
         for sample in samples or self.objects:
+            if sample not in self.objects:
+                continue
             key = self._key(sample, analysis, name)
             if key is not None:
                 total = Hist.from_yoda(self.objects[sample][key]) + total

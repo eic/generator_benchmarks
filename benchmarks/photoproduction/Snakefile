@@ -7,6 +7,8 @@
 #   pythia8      photoproduction (cards/pythia8_photoproduction.cmnd) below Q2 = 1 GeV^2,
 #                the ePIC campaign's DIS settings (cards/pythia8_dis.cmnd) above
 #   pythia8_q2   the same with the DIS factorization scale Q2 instead of Pythia8's default pT2
+#   sherpa       Sherpa at leading order: DIS above Q2 = 1 GeV^2 and hard photoproduction (two jets),
+#                where the Sherpa on PATH can (cards/sherpa_*.yaml); it has no minimum-bias photoproduction
 # The report compares the cross sections with the measured sigma(gamma p) and F2 and the hadronic final
 # state with H1 and ZEUS photoproduction data, and shows what the differences mean at the EIC.
 #
@@ -29,7 +31,7 @@ with open(f"{PHOTOPRODUCTION_DIR}/generators.yml") as generators_file:
 
 # Events of a sample with events: 1 in setups.yml
 PHOTOPRODUCTION_N_EVENTS = int(config.get("PHOTOPRODUCTION_N_EVENTS", 250000))
-# Pythia8 seed; pythia6-eic seeds itself from /dev/urandom (the seed is in the report)
+# Pythia8 and Sherpa seed; pythia6-eic seeds itself from /dev/urandom (the seed is in the report)
 PHOTOPRODUCTION_SEED = int(config.get("PHOTOPRODUCTION_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
 PHOTOPRODUCTION_BIN = "sim_output/photoproduction/bin"
 
@@ -138,15 +140,19 @@ cp {input.info} {output.info}
 rule photoproduction_sample:
     """One sample of one generator, piped into Rivet: histograms (.yoda) and cross sections (.json)."""
     input:
-        exe=lambda w: f"{PHOTOPRODUCTION_BIN}/"
-        + ("pythia6-eic" if PHOTOPRODUCTION_CONFIGURATIONS[w.GENERATOR]["program"] == "pythia6" else "pythia8_hepmc"),
+        exe=lambda w: {
+            "pythia6": [f"{PHOTOPRODUCTION_BIN}/pythia6-eic"],
+            "pythia8": [f"{PHOTOPRODUCTION_BIN}/pythia8_hepmc"],
+            "sherpa": [],  # the Sherpa on PATH, if any
+        }[PHOTOPRODUCTION_CONFIGURATIONS[w.GENERATOR]["program"]],
         plugin="sim_output/photoproduction/rivet/RivetMC_EIC_LOWQ2.so",
         setups=f"{PHOTOPRODUCTION_DIR}/setups.yml",
         generators=f"{PHOTOPRODUCTION_DIR}/generators.yml",
         cards=[f"{PHOTOPRODUCTION_DIR}/cards/{name}" for name in
-               ("pythia6_eic.card", "pythia8_photoproduction.cmnd", "pythia8_dis.cmnd")],
+               ("pythia6_eic.card", "pythia8_photoproduction.cmnd", "pythia8_dis.cmnd", "sherpa_dis.yaml",
+                "sherpa_photoproduction_resolved.yaml", "sherpa_photoproduction_direct.yaml")],
         script=f"{PHOTOPRODUCTION_DIR}/scripts/run_sample.py",
-        converter=f"{PHOTOPRODUCTION_DIR}/scripts/pythia6_hepmc.py",
+        converters=[f"{PHOTOPRODUCTION_DIR}/scripts/{name}_hepmc.py" for name in ("pythia6", "sherpa")],
     output:
         "sim_output/photoproduction/{BEAMS}/{GENERATOR}_{RANGE}.yoda",
         "sim_output/photoproduction/{BEAMS}/{GENERATOR}_{RANGE}.json",
@@ -174,7 +180,7 @@ rule photoproduction_report:
         setups=f"{PHOTOPRODUCTION_DIR}/setups.yml",
         generators=f"{PHOTOPRODUCTION_DIR}/generators.yml",
         script=f"{PHOTOPRODUCTION_DIR}/scripts/report.py",
-        shared=[f"{PHOTOPRODUCTION_DIR}/scripts/{name}.py" for name in ("histograms", "reference", "run_sample")],
+        shared=[f"{PHOTOPRODUCTION_DIR}/scripts/{name}.py" for name in ("histograms", "reference", "run_sample", "sherpa_hepmc")],
     output:
         "results/photoproduction/{BEAMS}/report.md",
         "results/photoproduction/{BEAMS}/tests.json",
@@ -203,6 +209,7 @@ rule photoproduction_versions:
   cat {input}
   echo "pythia8-config --version: $(pythia8-config --version 2>&1 | head -n 1)"
   echo "rivet --version: $(rivet --version 2>&1 | head -n 1)"
+  echo "Sherpa-config --version: $(Sherpa-config --version 2>&1 | head -n 1)"
   echo "container (/etc/jug_info):"
   head -n 20 /etc/jug_info 2>/dev/null || echo "  (not found)"
 }} > {output}

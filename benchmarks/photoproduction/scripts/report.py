@@ -69,6 +69,7 @@ Q2_RANGES = [
     ("quasi_real", "1e-5 < Q² < 1e-2 GeV²", -5.0, -2.0),
     ("transition", "0.1 < Q² < 1 GeV²", -1.0, 0.0),
     ("dis", "1 < Q² < 10 GeV²", 0.0, 1.0),
+    ("dis_high", "3.2 < Q² < 10 GeV²", 0.5, 1.0),
 ]
 Q2_REAL = 0.01  # the analysis' Q2REAL: quasi-real photons for sigma(gamma p)
 
@@ -172,9 +173,16 @@ class Setup:
             g: {s: resolve(configurations, g, options["process"])[0] for s, options in self.samples.items()}
             for g in self.generators
         }
-        self.mc = {g: Samples({s: self.input / f"{self.source[g][s]}_{s}.yoda" for s in self.samples}) for g in self.generators}
         self.info = {
             g: {s: json.loads((self.input / f"{self.source[g][s]}_{s}.json").read_text()) for s in self.samples}
+            for g in self.generators
+        }
+        # a generator may not provide a sample (Sherpa: generators.yml, or what is installed)
+        self.has = {g: {s: self.info[g][s].get("available", True) for s in self.samples} for g in self.generators}
+        # ... or have no cross section below a Q2 (Sherpa: the lower limit of its PDF)
+        self.q2_min = {g: configurations[g].get("q2_min", 0.0) for g in self.generators}
+        self.mc = {
+            g: Samples({s: self.input / f"{self.source[g][s]}_{s}.yoda" for s in self.samples if self.has[g][s]})
             for g in self.generators
         }
         self.s = next(iter(self.info[self.generators[0]].values()))["s"]
@@ -185,9 +193,19 @@ class Setup:
         self.inclusive = [s for s in self.samples if s in ("lowq2", "dis")]
         self.fiducial = self.samples[self.inclusive[0]] if self.inclusive else None
 
-    def shown(self, samples):
-        """The generators to show for a quantity made from these samples: not the variants that share all of them."""
-        return [g for g in self.generators if any(self.source[g][s] == g for s in samples)]
+    def shown(self, samples, partial=False):
+        """The generators to show for a quantity made from these samples.
+
+        Not the variants that share all of them, and not the generators without them (partial: without any of them).
+        """
+        have = any if partial else all
+        return [
+            g for g in self.generators
+            if any(self.source[g][s] == g for s in samples) and have(self.has[g][s] for s in samples)
+        ]  # fmt: skip
+
+    def missing(self, generator, samples):
+        return not all(self.has[generator][s] for s in samples)
 
     def line(self, g):
         return {"color": self.style[g]["color"], "ls": self.style[g]["ls"]}
@@ -306,10 +324,19 @@ class Setup:
         """d sigma / d log10 Q2 against ALLM97, and its subprocess composition."""
         if not self.inclusive:
             return
-        generators = self.shown(self.inclusive)
+        generators = self.shown(self.inclusive, partial=True)
         y_low, y_high = self.fiducial["y"]
         w_min = self.fiducial["w_min"]
         spectra = {g: self.mc[g].get("MC_EIC_LOWQ2", "dsigma_dlog10q2", self.inclusive) for g in generators}
+        for g, hist in spectra.items():
+            # no value in the Q2 range of a sample the generator does not have (lowq2 below 1 GeV^2, dis above)
+            for sample, in_range in (("lowq2", hist.centers < 0), ("dis", hist.centers > 0)):
+                if sample in self.inclusive and not self.has[g][sample]:
+                    hist.values[in_range] = np.nan
+                    hist.errors[in_range] = np.nan
+            below = (10 ** hist.edges[:-1] < self.q2_min[g]) & (hist.centers > 0)
+            hist.values[below] = np.nan
+            hist.errors[below] = np.nan
         edges = spectra[generators[0]].edges
         q2_edges = 10**edges
         q2_max = 30 if "dis" in self.samples else 1.0
@@ -323,7 +350,7 @@ class Setup:
         allm = Hist(edges, allm_bins, np.zeros_like(allm_bins))
 
         # the subprocess classes of the generators with their own samples in every range
-        composed = [g for g in generators if all(self.source[g][s] == g for s in self.inclusive)]
+        composed = [g for g in generators if all(self.source[g][s] == g and self.has[g][s] for s in self.inclusive)]
         figure = plt.figure(figsize=(11, 3.3 + 1.6 * max(len(composed), 2)), constrained_layout=True)
         grid = figure.add_gridspec(2 * len(composed), 2)
         split = max(1, round(2 * len(composed) * 0.68))
@@ -372,6 +399,9 @@ class Setup:
             reference_value, _ = allm.integral(low, high)
             cells = []
             for g in generators:
+                if self.missing(g, needed) or (high > 0.0 and 10**low < 0.999 * self.q2_min[g]):
+                    cells.append("–")
+                    continue
                 if g not in self.shown(needed):
                     cells.append("as " + self.label[self.source[g][needed[0]]])
                     continue
@@ -399,9 +429,11 @@ class Setup:
         samples = [s for s in self.samples if analysis in self.samples[s].get("analyses", [])]
         if not samples:
             return
-        generators = self.shown(samples)
+        generators = self.shown(samples, partial=True)
         data = reference_data(analysis)
         names = [f"d02-x01-y{i + 1:02d}" for i in range(len(SIGMA_RED_EDGES))]
+        # the samples that fill a Q2 bin: photoproduction below 1 GeV^2, DIS above
+        bin_samples = [[s for s in samples if (self.samples[s]["process"] == "dis") == (a >= 1.0)] for a, _ in SIGMA_RED_EDGES]
         per_bin = {g: [self.mc[g].get(analysis, name, samples) for name in names] for g in generators}
         measured = [(data[name].values > 0) & np.isfinite(data[name].values) for name in names]
 
@@ -416,6 +448,10 @@ class Setup:
             means, errors = [], []
             for i, hist in enumerate(per_bin[g]):
                 d, use = data[names[i]], measured[i]
+                if self.missing(g, bin_samples[i]) or SIGMA_RED_EDGES[i][0] < self.q2_min[g]:
+                    means.append(np.nan)
+                    errors.append(np.nan)
+                    continue
                 means.append(np.mean(hist.values[use] / d.values[use]))
                 errors.append(np.sqrt(np.sum((hist.errors[use] / d.values[use]) ** 2)) / max(int(np.sum(use)), 1))
             ax.errorbar(q2 * offset, means, errors, label=self.label[g], **self.points(g))
@@ -434,6 +470,8 @@ class Setup:
             d, use = data[names[i]], measured[i]
             panel.errorbar(d.centers[use], d.values[use], d.errors[use], fmt="o", ms=4, color=INK, elinewidth=1, label="HERA", zorder=5)
             for g in generators:
+                if self.missing(g, bin_samples[i]) or SIGMA_RED_EDGES[i][0] < self.q2_min[g]:
+                    continue
                 hist = per_bin[g][i]
                 panel.errorbar(hist.centers[use], hist.values[use], hist.errors[use], **self.points(g))
             x = d.centers[use]
@@ -460,6 +498,9 @@ class Setup:
             needed = [s for s in samples if (self.samples[s]["process"] == "dis") == (low >= 1.0)]
             cells = []
             for g in generators:
+                if self.missing(g, needed) or low < self.q2_min[g]:
+                    cells.append("–")
+                    continue
                 if g not in self.shown(needed):
                     cells.append("as " + self.label[self.source[g][needed[0]]])
                     continue
@@ -712,6 +753,10 @@ class Setup:
                 if self.source[g][sample] != g:
                     continue
                 info = self.info[g][sample]
+                if not self.has[g][sample]:
+                    md.append(f"| {sample} | {settings['process']} | {q2} | – | {self.label[g]} | | "
+                              f"not generated: {info.get('reason', '')} | – | – |")  # fmt: skip
+                    continue
                 cut_at_generation = info["generator"].lower().startswith("pythia6") or settings["process"] == "photoproduction"
                 y_range = f"{settings['y'][0]:g} – {settings['y'][1]:g}" if cut_at_generation else "all (cut in the analysis)"
                 md.append(f"| {sample} | {settings['process']} | {q2} | {y_range} | {self.label[g]} | {info.get('version', '')} | "

@@ -9,17 +9,25 @@ The generator writes HepMC3 into a FIFO that Rivet reads, so no event file is ke
 
 Outputs: <out>.yoda (Rivet histograms), <out>.json (cross section, subprocesses, settings),
 <out>.cmnd or <out>.card (the generator steering), <out>.log, <out>.rivet.log.
+
+Sherpa makes a sample from one run per card (direct and resolved photoproduction are separate runs), each
+analyzed on its own and added with rivet-merge; the files of a run have its name before the extension.
+A sample that Sherpa does not provide (see generators.yml), or cannot provide as installed, gets an
+empty <out>.yoda and "available": false with the reason in <out>.json, so that the workflow goes on.
 """
 
 import argparse
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 
 import yaml
+
+import sherpa_hepmc
 
 M_PROTON = 0.93827209
 M_ELECTRON = 0.51099895e-3
@@ -98,6 +106,104 @@ def pythia6_arguments(generator, setup, sample, events):
     ]  # fmt: skip
 
 
+def sherpa_unavailable(configuration, sample_name, sample):
+    """Why Sherpa cannot provide the sample, or None."""
+    if sample_name not in configuration.get("samples", [sample_name]):
+        return configuration.get("not_provided", "not provided by this configuration")
+    if shutil.which("Sherpa") is None:
+        return "Sherpa is not installed"
+    needs_photon_pdf = sample["process"] == "photoproduction"
+    if needs_photon_pdf and not sherpa_hepmc.has_library(sherpa_hepmc.PHOTON_PDF_LIBRARY):
+        return (f"this Sherpa has no lib{sherpa_hepmc.PHOTON_PDF_LIBRARY} (photon PDFs for the resolved photon): "
+                "built without internal PDFs")  # fmt: skip
+    return None
+
+
+def sherpa_arguments(setup, sample, events, seed):
+    """Arguments of sherpa_hepmc.py for the sample."""
+    arguments = [
+        "--lepton", str(setup["lepton"]),
+        "--pbeam", str(setup["pbeam"]),
+        "--ebeam", str(setup["ebeam"]),
+        "--events", str(events),
+        "--seed", str(seed),
+        "--q2", *["none" if value is None else f"{value:g}" for value in sample["q2"]],
+    ]  # fmt: skip
+    if sample["process"] == "photoproduction":
+        arguments += ["--photoproduction", "--y", str(sample["y"][0]), str(sample["y"][1])]
+    return arguments
+
+
+def pipe_to_rivet(command, generator_log, analyses, yoda, rivet_log, environment):
+    """Run the generator command, which writes HepMC3 to the FIFO it gets as {fifo}, and Rivet on that FIFO."""
+    with tempfile.TemporaryDirectory(prefix="photoproduction_") as workdir:
+        fifo = os.path.join(workdir, "events.hepmc")
+        os.mkfifo(fifo)
+        command = [fifo if argument == "{fifo}" else argument for argument in command]
+        rivet_command = ["rivet", "--ignore-beams", "-o", yoda]
+        for analysis in analyses:
+            rivet_command += ["-a", analysis]
+        rivet_command.append(fifo)
+        with open(generator_log, "w") as log, open(rivet_log, "w") as rivet_output:
+            generator = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            rivet = subprocess.Popen(rivet_command, stdout=rivet_output, stderr=subprocess.STDOUT, env=environment)
+            # If one side dies before opening the FIFO the other blocks forever: stop both then
+            status = {}
+            while len(status) < 2:
+                for name, process in (("generator", generator), ("rivet", rivet)):
+                    if name in status:
+                        continue
+                    try:
+                        status[name] = process.wait(timeout=1)
+                    except subprocess.TimeoutExpired:
+                        continue
+                    if status[name] != 0:
+                        for other in (generator, rivet):
+                            if other.poll() is None:
+                                other.kill()
+    if status["generator"] != 0 or status["rivet"] != 0:
+        sys.exit(f"{yoda}: generator exit code {status['generator']}, rivet exit code {status['rivet']}; see the logs")
+
+
+def run_sherpa(args, configuration, setup, sample, analyses, environment, scripts):
+    """One Sherpa run per card, each through Rivet, added with rivet-merge; writes <out>.yoda and <out>.json."""
+    cards = configuration["cards"][sample["process"]]
+    events = max(1, int(args.events * configuration.get("events", {}).get(sample["process"], 1)))
+    runs = {}
+    for card in cards:
+        name = os.path.splitext(card)[0]
+        part = f"{args.out}.{name}"
+        command = [
+            sys.executable, os.path.join(scripts, "sherpa_hepmc.py"),
+            "--card", os.path.join(args.cards, card),
+            "--log", part + ".log", "--summary", part + ".json", "--save-card", part + ".yaml", "--output", "{fifo}",
+            *sherpa_arguments(setup, sample, events, args.seed),
+        ]  # fmt: skip
+        pipe_to_rivet(command, part + ".convert.log", analyses, part + ".yoda", part + ".rivet.log", environment)
+        with open(part + ".json") as summary_file:
+            runs[name] = json.load(summary_file)
+    parts = [f"{args.out}.{name}.yoda" for name in runs]
+    if len(parts) == 1:
+        shutil.copyfile(parts[0], args.out + ".yoda")
+    else:
+        # different processes: the cross sections add (rivet-merge without --equiv)
+        with open(args.out + ".merge.log", "w") as log:
+            subprocess.run(["rivet-merge", "-o", args.out + ".yoda", *parts], stdout=log, stderr=subprocess.STDOUT,
+                           env=environment, check=True)  # fmt: skip
+    first = next(iter(runs.values()))
+    summary = {
+        "generator": first["generator"],
+        "version": first["version"],
+        "events": sum(run["events"] for run in runs.values()),
+        "sigma_mb": sum(run["sigma_mb"] for run in runs.values()),
+        "sigma_err_mb": math.sqrt(sum(run["sigma_err_mb"] ** 2 for run in runs.values())),
+        "seed": args.seed,
+        "runs": runs,
+    }
+    with open(args.out + ".json", "w") as summary_file:
+        json.dump(summary, summary_file, indent=2)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--setups", required=True)
@@ -106,7 +212,7 @@ def main():
     parser.add_argument("--generators", required=True, help="generators.yml")
     parser.add_argument("--generator", required=True, help="a configuration of generators.yml")
     parser.add_argument("--events", type=int, required=True)
-    parser.add_argument("--seed", type=int, default=1, help="Pythia8 only: pythia6-eic seeds itself from /dev/urandom")
+    parser.add_argument("--seed", type=int, default=1, help="Pythia8 and Sherpa: pythia6-eic seeds itself from /dev/urandom")
     parser.add_argument("--cards", required=True, help="directory of the steering cards")
     parser.add_argument("--bin", required=True, help="directory of pythia6-eic and pythia8_hepmc")
     parser.add_argument("--rivet-path", required=True, help="directory of the MC_EIC_LOWQ2 plugin")
@@ -130,49 +236,33 @@ def main():
         filter(None, [os.path.abspath(args.rivet_path), environment.get("RIVET_ANALYSIS_PATH")])
     )
 
-    with tempfile.TemporaryDirectory(prefix="photoproduction_") as workdir:
-        fifo = os.path.join(workdir, "events.hepmc")
-        os.mkfifo(fifo)
-        if configuration["program"] == "pythia8":
-            steering = args.out + ".cmnd"
-            with open(steering, "w") as steering_file:
-                steering_file.write(pythia8_steering(configuration, setup, sample, args.cards, args.events, args.seed))
-            command = [os.path.join(args.bin, "pythia8_hepmc"), steering, fifo, args.out + ".json"]
-            generator_log = open(args.out + ".log", "w")
+    available = True
+    if configuration["program"] == "sherpa":
+        reason = sherpa_unavailable(configuration, args.sample, sample)
+        if reason:
+            available = False
+            print(f"{args.out}: not generated: {reason}")
+            open(args.out + ".yoda", "w").close()
+            with open(args.out + ".json", "w") as summary_file:
+                json.dump({"generator": "Sherpa", "available": False, "reason": reason}, summary_file)
         else:
-            command = [
-                sys.executable, os.path.join(scripts, "pythia6_hepmc.py"),
-                "--exe", os.path.abspath(os.path.join(args.bin, "pythia6-eic")),
-                "--card", os.path.join(args.cards, configuration["card"]),
-                "--log", args.out + ".log", "--summary", args.out + ".json", "--output", fifo,
-                "--save-card", args.out + ".card",
-                *pythia6_arguments(configuration, setup, sample, args.events),
-            ]  # fmt: skip
-            generator_log = open(args.out + ".convert.log", "w")
-        rivet_command = ["rivet", "--ignore-beams", "-o", args.out + ".yoda"]
-        for analysis in analyses:
-            rivet_command += ["-a", analysis]
-        rivet_command.append(fifo)
-
-        with generator_log, open(args.out + ".rivet.log", "w") as rivet_log:
-            generator = subprocess.Popen(command, stdout=generator_log, stderr=subprocess.STDOUT)
-            rivet = subprocess.Popen(rivet_command, stdout=rivet_log, stderr=subprocess.STDOUT, env=environment)
-            # If one side dies before opening the FIFO the other blocks forever: stop both then
-            status = {}
-            while len(status) < 2:
-                for name, process in (("generator", generator), ("rivet", rivet)):
-                    if name in status:
-                        continue
-                    try:
-                        status[name] = process.wait(timeout=1)
-                    except subprocess.TimeoutExpired:
-                        continue
-                    if status[name] != 0:
-                        for other in (generator, rivet):
-                            if other.poll() is None:
-                                other.kill()
-        if status["generator"] != 0 or status["rivet"] != 0:
-            sys.exit(f"{args.out}: generator exit code {status['generator']}, rivet exit code {status['rivet']}; see the logs")
+            run_sherpa(args, configuration, setup, sample, analyses, environment, scripts)
+    elif configuration["program"] == "pythia8":
+        steering = args.out + ".cmnd"
+        with open(steering, "w") as steering_file:
+            steering_file.write(pythia8_steering(configuration, setup, sample, args.cards, args.events, args.seed))
+        command = [os.path.join(args.bin, "pythia8_hepmc"), steering, "{fifo}", args.out + ".json"]
+        pipe_to_rivet(command, args.out + ".log", analyses, args.out + ".yoda", args.out + ".rivet.log", environment)
+    else:
+        command = [
+            sys.executable, os.path.join(scripts, "pythia6_hepmc.py"),
+            "--exe", os.path.abspath(os.path.join(args.bin, "pythia6-eic")),
+            "--card", os.path.join(args.cards, configuration["card"]),
+            "--log", args.out + ".log", "--summary", args.out + ".json", "--output", "{fifo}",
+            "--save-card", args.out + ".card",
+            *pythia6_arguments(configuration, setup, sample, args.events),
+        ]  # fmt: skip
+        pipe_to_rivet(command, args.out + ".convert.log", analyses, args.out + ".yoda", args.out + ".rivet.log", environment)
 
     with open(args.out + ".json") as summary_file:
         summary = json.load(summary_file)
@@ -186,6 +276,7 @@ def main():
         s=kinematics(setup),
         analyses=analyses,
     )
+    summary.setdefault("available", available)
     summary["configuration"] = args.generator
     summary["settings"] = configuration.get("set", [])
     if configuration["program"] == "pythia8":
