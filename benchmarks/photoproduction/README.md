@@ -193,10 +193,8 @@ The CI selection takes about 20 minutes on 4 cores, all setups with all configur
 without Sherpa. Sherpa adds about 8 minutes per `dis` sample and, where it has photon PDFs, about 50 minutes
 for `tagged` (its resolved-photon run generates 40 events/s); each sample uses 2 cores.
 
-`pythia6-eic` is taken from `PATH`. Where there is none, as in `eic_xl` at the
-time of writing, `scripts/build_pythia6.sh` builds it with gfortran from
-PYTHIA-RAD-CORR 1.3.0 and the ten CERNLIB routines it calls (from nanocernlib),
-linked with LHAPDF. This takes about a minute and needs gitlab.com and github.com.
+`pythia6-eic` and `Sherpa` are taken from `PATH` (`eic_xl` has both); only the Pythia8 driver and
+the Rivet plugin are built.
 
 Outputs:
 
@@ -221,7 +219,6 @@ Outputs:
 | `config.yml` | GitLab CI jobs |
 | `benchmark.json` | benchmark definition (name, target pass fraction) |
 | `reference/` | figures of the reference run (see Findings) |
-| `scripts/build_pythia6.sh` | builds `pythia6-eic` where it is not installed |
 | `scripts/pythia8_hepmc.cc` | Pythia8 with a steering file: HepMC3 and a JSON summary |
 | `scripts/pythia6_hepmc.py` | runs `pythia6-eic` and converts its text events to HepMC3 on the fly |
 | `scripts/sherpa_hepmc.py` | runs Sherpa and passes its HepMC3 events on: mirrored to the hadron beam along +z, range of y selected |

@@ -214,7 +214,7 @@ def main():
     parser.add_argument("--events", type=int, required=True)
     parser.add_argument("--seed", type=int, default=1, help="Pythia8 and Sherpa: pythia6-eic seeds itself from /dev/urandom")
     parser.add_argument("--cards", required=True, help="directory of the steering cards")
-    parser.add_argument("--bin", required=True, help="directory of pythia6-eic and pythia8_hepmc")
+    parser.add_argument("--bin", required=True, help="directory of pythia8_hepmc")
     parser.add_argument("--rivet-path", required=True, help="directory of the MC_EIC_LOWQ2 plugin")
     parser.add_argument("--out", required=True, help="output prefix")
     args = parser.parse_args()
@@ -254,9 +254,12 @@ def main():
         command = [os.path.join(args.bin, "pythia8_hepmc"), steering, "{fifo}", args.out + ".json"]
         pipe_to_rivet(command, args.out + ".log", analyses, args.out + ".yoda", args.out + ".rivet.log", environment)
     else:
+        pythia6 = shutil.which("pythia6-eic")
+        if pythia6 is None:
+            sys.exit("pythia6-eic is not on PATH")
         command = [
             sys.executable, os.path.join(scripts, "pythia6_hepmc.py"),
-            "--exe", os.path.abspath(os.path.join(args.bin, "pythia6-eic")),
+            "--exe", pythia6,
             "--card", os.path.join(args.cards, configuration["card"]),
             "--log", args.out + ".log", "--summary", args.out + ".json", "--output", "{fifo}",
             "--save-card", args.out + ".card",
