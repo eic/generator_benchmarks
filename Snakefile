@@ -11,6 +11,7 @@ include: "benchmarks/pythia8/Snakefile"
 include: "benchmarks/afterburner/Snakefile"
 include: "benchmarks/exclusive_vm/Snakefile"
 include: "benchmarks/exclusive_dvcs/Snakefile"
+include: "benchmarks/exclusive_tcs/Snakefile"
 
 
 rule metadata:

@@ -1,0 +1,52 @@
+# Setups of the exclusive lepton-pair benchmark: e p -> e' p' l+ l- (timelike Compton scattering and
+# Bethe-Heitler) in EpIC against a reference calculation of the Bethe-Heitler process.
+#
+#   ebeam, hbeam   beam energies [GeV]
+#   lepton         the pair: mu (EpIC 1.1.8 does not generate e+ e- pairs with an electron beam:
+#                  "Same type of scattered lepton as decay type, not implemented")
+#   y              inelasticity of the beam electron
+#   q2             virtuality of the exchanged photon [GeV2]
+#   t              |t| [GeV2]
+#   mll2           squared mass of the pair, Q'2 [GeV2]
+#   theta          polar angle of the l- in the pair's rest frame, from the direction opposite to the
+#                  scattered proton [rad]; all azimuths
+#   ci             part of the default (CI) selection
+#
+# Generation range and fiducial range are the same. The range must keep away from the directions in
+# which a lepton is collinear with the incoming photon, where the cross section for massless leptons
+# (EpIC) is not integrable: the Snakefile refuses a setup that contains them (README.md).
+# Names: ep_<EBEAM>x<HBEAM>_<pair>.
+
+# pair masses between the light vector mesons and the J/psi
+ep_10x100_mumu:
+  ebeam: 10
+  hbeam: 100
+  lepton: mu
+  y: [0.05, 0.95]
+  q2: [1.0e-6, 0.1]
+  t: [0.01, 0.3]
+  mll2: [2.25, 9.0]
+  theta: [0.7853981634, 2.3561944902]
+  ci: true
+
+ep_18x275_mumu:
+  ebeam: 18
+  hbeam: 275
+  lepton: mu
+  y: [0.05, 0.95]
+  q2: [1.0e-6, 0.1]
+  t: [0.01, 0.3]
+  mll2: [2.25, 9.0]
+  theta: [0.7853981634, 2.3561944902]
+  ci: true
+
+ep_5x41_mumu:
+  ebeam: 5
+  hbeam: 41
+  lepton: mu
+  y: [0.05, 0.95]
+  q2: [1.0e-6, 0.1]
+  t: [0.01, 0.3]
+  mll2: [2.25, 9.0]
+  theta: [0.7853981634, 2.3561944902]
+  ci: false

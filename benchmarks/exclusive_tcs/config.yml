@@ -1,0 +1,20 @@
+bench:exclusive_tcs:
+  extends: .det_benchmark
+  stage: benchmarks
+  timeout: 1 hour
+  script:
+    - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} exclusive_tcs
+
+collect_results:exclusive_tcs:
+  extends: .det_benchmark
+  stage: collect
+  needs:
+    - ["bench:exclusive_tcs"]
+  # EpIC's event records fail two checks (lepton angles, electron plane; README.md); the job
+  # shows the benchmark result without blocking the pipeline
+  allow_failure: true
+  # Reads the benchmark job's results/ artifacts without Snakemake: in a fresh checkout the scripts are
+  # newer than results/, and Snakemake would rerun the whole benchmark here on one core.
+  script:
+    - cat results/exclusive_tcs/summary.md
+    - python3 benchmarks/exclusive_tcs/scripts/check.py results/exclusive_tcs.json

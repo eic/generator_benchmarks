@@ -1,0 +1,6 @@
+{
+  "name": "exclusive_tcs",
+  "title": "Exclusive lepton pairs (TCS and Bethe-Heitler): EpIC vs reference",
+  "description": "e p -> e' p' l+ l- of EpIC through one Rivet analysis: its Bethe-Heitler cross section against an independent calculation from Dirac traces (integrated and against Q'2, |t|, y, Q2 and the lepton angles), the lepton angles and the electron plane of its event records, the sum of the processes against Bethe-Heitler plus TCS, four-momentum conservation and the generated range",
+  "target": "1.0"
+}
