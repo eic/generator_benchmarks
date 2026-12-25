@@ -328,6 +328,7 @@ rule exclusive_vm_versions:
     input:
         f"{EXCLUSIVE_VM_SARTRE}/bin/sartreMain",
         lambda w: expand("sim_output/exclusive_vm/{SETUP}/sartre_eA/tables.txt", SETUP=exclusive_vm_selection()),
+        sartre_log=lambda w: f"sim_output/exclusive_vm/{exclusive_vm_selection()[0]}/sartre_eA/sartre.log",
     output:
         "results/exclusive_vm/versions.txt",
     params:
@@ -336,9 +337,11 @@ rule exclusive_vm_versions:
     shell: """
 # e_starlight without a configuration names its build directory, which carries the version
 estarlight=$( (cd $(mktemp -d) && e_starlight 2>&1 || true) | grep -o 'spack-stage-estarlight-[0-9.]*[0-9]' | head -n 1 || true)
+# Sartre's banner has major.minor only; the Spack spec, where spack is on PATH, has the full version
+sartre=$(grep -o 'Sartre, Version [0-9.]*' {input.sartre_log} | head -n 1 || true)
+spec=$( (command -v spack > /dev/null && timeout 120 spack find --format '{{name}}@{{version}} {{variants}} /{{hash:7}}' sartre 2> /dev/null) | head -n 1 || true)
 {{
-  # the Spack prefix of SARTRE_DIR carries Sartre's version and hash
-  echo "Sartre: $(readlink -f ${{SARTRE_DIR:?}})"
+  echo "Sartre: ${{sartre#Sartre, Version }}${{spec:+, $spec}} ($(readlink -f ${{SARTRE_DIR:?}}))"
   echo "Sartre tables: {params.server}"
   ls sim_output/exclusive_vm/sartre_tables/ | sed 's/^/  /'
   echo "eSTARlight: ${{estarlight#spack-stage-estarlight-}} ($(command -v e_starlight))"
