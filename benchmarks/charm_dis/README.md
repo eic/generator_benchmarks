@@ -112,7 +112,9 @@ either reference, and the measurements.
 ## Findings
 
 Container `eic_xl:nightly` (Pythia 8.316, Sherpa 3.0.5, Herwig 7.3.0, pythiaeRHIC, Rivet 4.1.5),
-100000 events per inclusive sample and for Pythia 6, 20000 for `sherpa_bgf`, one run. Ratios are to
+100000 events per inclusive sample and for Pythia 6, 20000 for `sherpa_bgf`, one run (a second
+full run reproduced the Pythia 8 and Sherpa numbers exactly; Pythia 6 is unseeded and moved by up
+to 2 %). Ratios are to
 the references with the sample's α; **bold**: the reference of the sample's mechanism.
 
 | setup | sample | σ charm [nb] | part of all events | / charm from the proton | / boson-gluon fusion |
@@ -121,29 +123,29 @@ the references with the sample's α; **bold**: the reference of the sample's mec
 | | reference `zm` | 3.651 | 8.9 % | 1 | 2.83 |
 | | Pythia 8 | 3.29 ± 0.04 | 8.1 % | **0.902 ± 0.011** | 2.56 ± 0.03 |
 | | Sherpa | 3.18 ± 0.04 | 7.7 % | **0.871 ± 0.011** | 2.47 ± 0.03 |
-| | Herwig 7 | 3.72 ± 0.04 | 8.5 % | **0.964 ± 0.011** | 2.73 ± 0.03 |
+| | Herwig 7 | 3.73 ± 0.04 | 8.5 % | **0.964 ± 0.011** | 2.73 ± 0.03 |
 | | Sherpa, massive BGF | 1.38 ± 0.01 | 100 % | 0.378 ± 0.003 | 1.069 ± 0.008 (default scale) |
-| | Pythia 6 | 4.24 ± 0.05 | 10.0 % | 1.097 ± 0.012 | 3.11 ± 0.03 |
+| | Pythia 6 | 4.22 ± 0.05 | 9.9 % | 1.092 ± 0.012 | 3.09 ± 0.03 |
 | `ep_18x275` | reference `bgf` | 4.282 | 6.7 % | 0.440 | 1 |
 | | reference `zm` | 9.722 | 15.1 % | 1 | 2.27 |
 | | Pythia 8 | 9.34 ± 0.09 | 14.6 % | **0.961 ± 0.009** | 2.18 ± 0.02 |
 | | Sherpa | 7.78 ± 0.08 | 12.1 % | **0.801 ± 0.008** | 1.82 ± 0.02 |
-| | Herwig 7 | 10.45 ± 0.10 | 14.7 % | **1.014 ± 0.010** | 2.30 ± 0.02 |
+| | Herwig 7 | 10.30 ± 0.10 | 14.9 % | **1.000 ± 0.010** | 2.27 ± 0.02 |
 | | Sherpa, massive BGF | 4.40 ± 0.03 | 100 % | 0.452 ± 0.003 | 1.027 ± 0.008 (default scale) |
-| | Pythia 6 | 11.14 ± 0.10 | 16.4 % | 1.081 ± 0.010 | 2.45 ± 0.02 |
+| | Pythia 6 | 11.33 ± 0.10 | 16.6 % | 1.100 ± 0.010 | 2.50 ± 0.02 |
 | `ep_27.6x820` | reference `bgf` | 8.223 | 10.1 % | 0.495 | 1 |
 | | reference `zm` | 16.62 | 20.5 % | 1 | 2.02 |
 | | Pythia 8 | 16.37 ± 0.15 | 20.3 % | **0.985 ± 0.009** | 1.99 ± 0.02 |
 | | Sherpa | 12.97 ± 0.13 | 16.1 % | **0.780 ± 0.008** | 1.58 ± 0.02 |
-| | Herwig 7 | 17.97 ± 0.16 | 19.7 % | **1.020 ± 0.009** | 2.06 ± 0.02 |
+| | Herwig 7 | 17.92 ± 0.16 | 20.4 % | **1.018 ± 0.009** | 2.06 ± 0.02 |
 | | Sherpa, massive BGF | 7.99 ± 0.07 | 100 % | 0.480 ± 0.004 | 0.971 ± 0.008 (default scale) |
-| | Pythia 6 | 19.71 ± 0.17 | 22.0 % | 1.119 ± 0.010 | 2.26 ± 0.02 |
+| | Pythia 6 | 19.89 ± 0.17 | 22.2 % | 1.129 ± 0.010 | 2.28 ± 0.02 |
 
 Sherpa's massive matrix element integrated at the reference's scale, over `bgf` in the same range
 (Q² > 9 GeV²): **0.9982 ± 0.0016** (10×100), **0.9984 ± 0.0017** (18×275), **1.0013 ± 0.0019**
 (27.6×820).
 
-47 of 54 checks pass in the CI selection (`ep_10x100` 22 of 27, `ep_18x275` 25 of 27), 24 of 27 for
+47 of 54 checks pass in the CI selection (`ep_10x100` 22 of 27, `ep_18x275` 25 of 27), 25 of 27 for
 `ep_27.6x820`; the benchmark result is **fail** by design until the items below are resolved.
 
 | failing check | `ep_10x100` | `ep_18x275` | `ep_27.6x820` |
@@ -152,7 +154,7 @@ Sherpa's massive matrix element integrated at the reference's scale, over `bgf` 
 | `pythia8_shape` | −14.7 ± 2.1 % (y < 0.15) | passes (−7 %) | passes |
 | `sherpa_cross_section` | 0.871 ± 0.011 | 0.801 ± 0.008 | 0.780 ± 0.008 |
 | `sherpa_shape` | −76.7 ± 1.2 % (x < 0.0076) | −91.0 ± 0.6 % (x < 0.0024) | −90.2 ± 0.6 % (x < 0.00076) |
-| `herwig_shape` | −31.0 ± 2.4 % (x > 0.056) | passes (+7 %) | +10.4 ± 2.1 % (0.2 < y < 0.4) |
+| `herwig_shape` | −21.4 ± 2.6 % (x > 0.056) | passes (+4 %) | passes (+3 %) |
 
 1. **The two mechanisms differ by a factor 2.0 to 2.8**, and the three inclusive generators have only
    one of them. Charm from the proton gives 8.9 % (10×100) and 15.1 % (18×275) of the inclusive
@@ -185,12 +187,16 @@ Sherpa's massive matrix element integrated at the reference's scale, over `bgf` 
    0.992). A charm distribution evaluated at a momentum fraction above x, as a massive outgoing
    quark requires, would lower the cross section in this way; this is a hypothesis, it was not
    tested by changing the charm mass.
-5. **Herwig 7**: total charm cross section within 4 % of its reference in all setups; against x and
-   y it deviates as its inclusive cross section does (inclusive benchmark, finding 4): the events
-   without charm go from 0.877 ± 0.006 at y < 0.05 to 1.124 ± 0.009 at y > 0.4 at 10×100 GeV.
+5. **Herwig 7**: total charm cross section within 4 % of its reference in all setups (0.964, 1.000,
+   1.018) and within 5 % in all groups of bins except the highest x at 10×100 GeV (x > 0.056:
+   −21.4 ± 2.6 %; cause not established). Its events without charm are 1.011, 1.018 and 1.020
+   (± 0.004 to 0.005) of their reference. These numbers are with the inclusive benchmark's card
+   without a parton distribution on the electron (its finding 4); with the earlier card (one run)
+   the deviations were −31 % in that group, +10 % at 0.2 < y < 0.4 at 27.6×820 GeV, and the
+   events without charm went from 0.877 at y < 0.05 to 1.124 at y > 0.4 at 10×100 GeV.
 6. **Pythia 6 (ePIC campaign settings) is mostly charm from the proton too:** 82 to 83 % of its
-   tagged events have an incoming charm quark, 14 to 15 % a gluon (γ* g → c c̄), 2 to 3 % a light
-   quark. Its charm cross section is 1.08 to 1.12 of `zm` and 2.3 to 3.1 of `bgf`. The partner of
+   tagged events have an incoming charm quark, 14 to 15 % a gluon (γ* g → c c̄), 2 to 3.5 % a light
+   quark. Its charm cross section is 1.09 to 1.13 of `zm` and 2.3 to 3.1 of `bgf`. The partner of
    the struck charm quark stays with the proton remnant (D⁰ at z near 0 and η near 6, a tail of
    charm-hadron pairs to masses above 60 GeV), where the other generators produce it in the
    initial-state shower.
@@ -202,9 +208,9 @@ Sherpa's massive matrix element integrated at the reference's scale, over `bgf` 
    | --- | --- | --- | --- | --- | --- | --- |
    | Pythia 8 | 0.553 | 0.284 | 0.093 | 0.060 | 0.011 | 0.191 |
    | Sherpa | 0.578 | 0.167 | 0.146 | 0.082 | 0.026 | 0.269 |
-   | Herwig 7 | 0.581 | 0.263 | 0.068 | 0.080 | 0.008 | 0.229 |
+   | Herwig 7 | 0.583 | 0.260 | 0.067 | 0.082 | 0.007 | 0.224 |
    | Sherpa, massive BGF | 0.590 | 0.168 | 0.152 | 0.074 | 0.016 | 0.282 |
-   | Pythia 6 | 0.518 | 0.151 | 0.073 | 0.251 | 0.008 | 0.224 |
+   | Pythia 6 | 0.524 | 0.147 | 0.075 | 0.245 | 0.008 | 0.221 |
 
    Statistical errors are 0.002 to 0.005. For orientation, the measured fragmentation fractions of
    a charm quark are about 0.61, 0.24, 0.08, 0.06 and, for D*⁺, 0.23 (Lisovyi, Verbytskyi, Zenaiev,
@@ -214,18 +220,18 @@ Sherpa's massive matrix element integrated at the reference's scale, over `bgf` 
    as much D_s as D⁺. Every hadron is of one of the six kinds, so the fractions sum to one.
 8. **Conservation**: every tagged event of every sample without bottom has as many charm hadrons as
    antihadrons; every event with an incoming charm quark has charm hadrons (or charmonium); four
-   momentum is conserved (Pythia 6 through eic-smear's text precision: 2·10⁻⁴ of the tagged cross
-   section above 10⁻⁴ √s at 10×100 GeV).
+   momentum is conserved (Pythia 6 through eic-smear's text precision: up to 2.4·10⁻⁴ of the tagged
+   cross section above 10⁻⁴ √s).
 9. **H1 data** (`ep_27.6x820`, Rivet's `H1_1996_I421105`: D*± and D⁰ at 10 < Q² < 100 GeV²,
    0.01 < y < 0.7, as shipped with Rivet). Integral of the measured p_T spectrum, sample / data,
    and χ² per bin of the normalised x_D distribution (the D momentum fraction in the γ* p frame):
 
    | | data [nb] | Pythia 8 | Sherpa | Herwig 7 | Sherpa, massive BGF | Pythia 6 |
    | --- | --- | --- | --- | --- | --- | --- |
-   | D*±, dσ/dp_T integrated | 7.3 ± 1.5 | 0.65 | 0.57 | 0.67 | 0.46 | 0.85 |
-   | D⁰, dσ/dp_T integrated | 11.4 ± 1.9 | 0.65 | 0.39 | 0.55 | 0.33 | 0.70 |
-   | D*±, x_D shape: χ²/bin (5 bins) | | 31 | 8.3 | 12 | 2.4 | 70 |
-   | D⁰, x_D shape: χ²/bin (4 bins) | | 21 | 1.8 | 5.9 | 0.4 | 53 |
+   | D*±, dσ/dp_T integrated | 7.3 ± 1.5 | 0.65 | 0.57 | 0.67 | 0.46 | 0.87 |
+   | D⁰, dσ/dp_T integrated | 11.4 ± 1.9 | 0.65 | 0.39 | 0.55 | 0.33 | 0.71 |
+   | D*±, x_D shape: χ²/bin (5 bins) | | 31 | 8.3 | 15 | 2.4 | 73 |
+   | D⁰, x_D shape: χ²/bin (4 bins) | | 21 | 1.8 | 8.6 | 0.4 | 54 |
 
    Every sample is below the data in normalisation, leading-order boson-gluon fusion by a factor
    2 to 3. The x_D shape is described by the massive boson-gluon-fusion sample only; the samples
