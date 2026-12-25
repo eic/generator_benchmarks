@@ -1,0 +1,6 @@
+{
+  "name": "charm_dis",
+  "title": "Charm in neutral-current DIS: Pythia 8, Herwig 7, Sherpa and Pythia 6 vs references",
+  "description": "Open charm in e p -> e' X: the inclusive leading-order samples of Pythia 8, Herwig 7 and Sherpa (charm from the proton's charm distribution) , Sherpa's e g -> e c cbar with a massive charm quark and Pythia 6 with the ePIC campaign settings, through one Rivet analysis with a particle-level charm tag, against leading-order boson-gluon fusion and the charm part of the quark-parton model: charm cross section and its dependence on Q2, x and y, the recorded parton of the hard process, charm-number conservation, kinds of charm hadrons, four-momentum conservation",
+  "target": "1.0"
+}

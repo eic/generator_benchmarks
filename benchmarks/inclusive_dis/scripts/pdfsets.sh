@@ -21,7 +21,8 @@ for name in "$@"; do
     echo "$name: $found"
   else
     curl -sSfL --retry 3 -o "$target/$name.tar.gz" "https://lhapdfsets.web.cern.ch/current/$name.tar.gz"
-    tar -xzf "$target/$name.tar.gz" -C "$target" "$name/$name.info" "$name/${name}_0000.dat"
+    # some archives name their members ./<set>/...
+    tar -xzf "$target/$name.tar.gz" -C "$target" --wildcards "*$name/$name.info" "*$name/${name}_0000.dat"
     rm "$target/$name.tar.gz"
     echo "$name: downloaded"
   fi

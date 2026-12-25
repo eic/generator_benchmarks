@@ -107,6 +107,7 @@ include:
   - local: 'benchmarks/exclusive_vm/config.yml'
   - local: 'benchmarks/inclusive_dis/config.yml'
   - local: 'benchmarks/inclusive_cc_dis/config.yml'
+  - local: 'benchmarks/charm_dis/config.yml'
 
 deploy_results:
   allow_failure: true
@@ -118,6 +119,7 @@ deploy_results:
     - "collect_results:exclusive_vm"
     - "collect_results:inclusive_dis"
     - "collect_results:inclusive_cc_dis"
+    - "collect_results:charm_dis"
   script:
     - snakemake $SNAKEMAKE_FLAGS --cores 1 results/metadata.json
     - find results -print | sort | tee summary.txt
