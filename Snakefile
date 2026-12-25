@@ -10,6 +10,8 @@ EIC_SINGULARITY_CONTAINER = os.getenv("EIC_SINGULARITY_CONTAINER", "/cvmfs/eic.o
 include: "benchmarks/pythia8/Snakefile"
 include: "benchmarks/afterburner/Snakefile"
 include: "benchmarks/exclusive_vm/Snakefile"
+include: "benchmarks/exclusive_dvcs/Snakefile"
+include: "benchmarks/exclusive_tcs/Snakefile"
 
 
 rule metadata:

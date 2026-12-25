@@ -1,0 +1,6 @@
+{
+  "name": "exclusive_dvcs",
+  "title": "Exclusive photon electroproduction: EpIC vs MILOU",
+  "description": "e p -> e' p' gamma cross sections of EpIC and MILOU in a common fiducial range, through one Rivet analysis: Bethe-Heitler (which both must agree on), DVCS and their sum, integrated and against Q2, x, y and |t|, the t slope, four-momentum conservation and the generated range",
+  "target": "1.0"
+}

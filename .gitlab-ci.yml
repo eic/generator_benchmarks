@@ -105,6 +105,8 @@ include:
   - local: 'benchmarks/pythia8/config.yml'
   - local: 'benchmarks/afterburner/config.yml'
   - local: 'benchmarks/exclusive_vm/config.yml'
+  - local: 'benchmarks/exclusive_dvcs/config.yml'
+  - local: 'benchmarks/exclusive_tcs/config.yml'
 
 deploy_results:
   allow_failure: true
@@ -114,6 +116,8 @@ deploy_results:
     - "collect_results:pythia8"
     - "collect_results:afterburner"
     - "collect_results:exclusive_vm"
+    - "collect_results:exclusive_dvcs"
+    - "collect_results:exclusive_tcs"
   script:
     - snakemake $SNAKEMAKE_FLAGS --cores 1 results/metadata.json
     - find results -print | sort | tee summary.txt

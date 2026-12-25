@@ -1,0 +1,57 @@
+# Setups of the exclusive photon benchmark: EpIC against MILOU, e p -> e' p' gamma.
+#
+#   ebeam       lepton beam energy [GeV]
+#   hbeam       proton beam energy [GeV]
+#   lepton      e- or e+
+#   q2, y, x, t generation range of both generators and fiducial range of the Rivet analysis;
+#               t is |t| [GeV2]
+#   ci          part of the default (CI) selection
+#
+# Ranges must keep the photon away from the scattered lepton: t[1] < q2[0] (1 - y[1]). On the surface
+# |t| = Q2 (1 - y) the Bethe-Heitler lepton propagator of both generators (massless lepton) vanishes
+# at phi = 0, and the cross section integrated over phi does not exist (README.md, Fiducial range).
+# The Snakefile refuses a setup that reaches it.
+#
+# Names: ep_<EBEAM>x<HBEAM>[_<variation>].
+
+# 10x100 as the ePIC DVCS production (eic/EpIC_generator_MC_samples), with y and |t| limited as above
+ep_10x100:
+  ebeam: 10
+  hbeam: 100
+  lepton: e-
+  q2: [1, 100]
+  y: [0.01, 0.6]
+  x: [1.0e-4, 0.7]
+  t: [0.01, 0.3]
+  ci: true
+
+# larger Q2, which opens |t| up to 0.8 GeV2 for the t slope
+ep_10x100_highQ2:
+  ebeam: 10
+  hbeam: 100
+  lepton: e-
+  q2: [3, 100]
+  y: [0.01, 0.6]
+  x: [1.0e-4, 0.7]
+  t: [0.01, 0.8]
+  ci: true
+
+ep_5x41:
+  ebeam: 5
+  hbeam: 41
+  lepton: e-
+  q2: [1, 100]
+  y: [0.01, 0.6]
+  x: [1.0e-4, 0.7]
+  t: [0.01, 0.3]
+  ci: false
+
+ep_18x275:
+  ebeam: 18
+  hbeam: 275
+  lepton: e-
+  q2: [1, 100]
+  y: [0.01, 0.6]
+  x: [1.0e-4, 0.7]
+  t: [0.01, 0.3]
+  ci: false

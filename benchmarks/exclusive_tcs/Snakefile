@@ -1,0 +1,394 @@
+# Exclusive lepton-pair benchmark: e p -> e' p' l+ l- (timelike Compton scattering and Bethe-Heitler)
+# in EpIC, against a reference calculation of the Bethe-Heitler process.
+#
+# For every setup of setups.yml (beam energies, pair, fiducial range) six samples are generated,
+#   epic_bh, epic_tcs, epic_all     EpIC's TCSGeneratorService: Bethe-Heitler, TCS, and their sum
+#   epic_angles                     EpIC's Bethe-Heitler in a window of the lepton angles
+#   reference_bh                    scripts/bh_pairs.py: Bethe-Heitler from Dirac traces, with the lepton mass
+#   reference_massless              the same without the lepton mass in the cross section (as EpIC)
+# without radiative corrections. Each goes through the Rivet analysis MC_EIC_TCS (rivet/), which finds
+# the kinematics from the final state, applies the fiducial range and fills the cross sections;
+# compare.py reads only its YODA files.
+#
+#   snakemake --cores 4 exclusive_tcs                                    CI selection, 50000 events
+#   snakemake --cores 8 exclusive_tcs --config EXCLUSIVE_TCS_SETUPS=all
+#   snakemake --cores 4 results/exclusive_tcs/ep_10x100_mumu/report.md   one setup
+#
+# See README.md for the options and the outputs.
+
+import math
+import re
+
+import yaml
+
+EXCLUSIVE_TCS_DIR = "benchmarks/exclusive_tcs"
+with open(f"{EXCLUSIVE_TCS_DIR}/setups.yml") as setups_file:
+    EXCLUSIVE_TCS_SETUPS = yaml.safe_load(setups_file)
+
+EXCLUSIVE_TCS_N_EVENTS = int(config.get("EXCLUSIVE_TCS_N_EVENTS", 50000))
+EXCLUSIVE_TCS_SEED = int(config.get("EXCLUSIVE_TCS_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+EXCLUSIVE_TCS_RIVET = "sim_output/exclusive_tcs/rivet"
+
+# decay_type of EpIC; it does not generate pairs of the beam lepton's flavour
+EXCLUSIVE_TCS_LEPTON = {"mu": {"epic": "mu-", "pdg": 13}}
+# subprocess_type of EpIC
+EXCLUSIVE_TCS_PROCESS = {"bh": "BH", "tcs": "TCS", "all": "ALL", "angles": "BH"}
+EXCLUSIVE_TCS_SAMPLES = [f"epic_{process}" for process in EXCLUSIVE_TCS_PROCESS] + ["reference_bh", "reference_massless"]
+# window of the lepton angles of the sample epic_angles: theta from the setup's lower edge to pi/2, and phi
+EXCLUSIVE_TCS_PHI_WINDOW = (0.5, 1.5)
+# smallest distance [rad] of the fiducial range in theta from the collinear directions
+EXCLUSIVE_TCS_COLLINEAR_MARGIN = 0.05
+
+
+def exclusive_tcs_collinear_theta(s, mll2, t):
+    """Polar angle, in the pair's rest frame, of the incoming real photon from the direction
+    opposite to the scattered proton: where a massless l- (at phi = pi) is collinear with the photon;
+    the l+ is at pi minus this angle (phi = 0)."""
+    m2 = 0.93827208816**2
+    q = math.sqrt(mll2)
+    photon = (mll2 - t) / (2 * q)
+    proton = (s - m2 - mll2) / (2 * q)
+    momentum = math.sqrt(proton**2 - m2)
+    return math.acos(max(-1.0, min(1.0, -(photon * proton - (s + t - m2 - mll2) / 2) / (photon * momentum))))
+
+
+for _name, _setup in EXCLUSIVE_TCS_SETUPS.items():
+    if _setup["lepton"] not in EXCLUSIVE_TCS_LEPTON:
+        raise ValueError(f"exclusive_tcs setup {_name}: pair {_setup['lepton']!r}; EpIC generates {list(EXCLUSIVE_TCS_LEPTON)} "
+                         "with an electron beam")
+    _s = [0.93827208816**2 + 4 * _y * _setup["ebeam"] * _setup["hbeam"] for _y in _setup["y"]]
+    _collinear = max(exclusive_tcs_collinear_theta(_value, _setup["mll2"][0], -_setup["t"][1]) for _value in _s)
+    _reach = min(_setup["theta"][0], math.pi - _setup["theta"][1])
+    if not _collinear + EXCLUSIVE_TCS_COLLINEAR_MARGIN < _reach:
+        raise ValueError(f"exclusive_tcs setup {_name}: a lepton is collinear with the photon at theta = "
+                         f"{_collinear:.3f} (and pi minus it), not {EXCLUSIVE_TCS_COLLINEAR_MARGIN} rad outside "
+                         f"the range of theta, which starts {_reach:.3f} from the axis; the Bethe-Heitler "
+                         f"cross section for massless leptons is not integrable there, see "
+                         f"{EXCLUSIVE_TCS_DIR}/README.md")
+
+
+def exclusive_tcs_selection():
+    selection = str(config.get("EXCLUSIVE_TCS_SETUPS", "ci"))
+    if selection == "ci":
+        return [setup for setup, options in EXCLUSIVE_TCS_SETUPS.items() if options.get("ci")]
+    if selection == "all":
+        return list(EXCLUSIVE_TCS_SETUPS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in EXCLUSIVE_TCS_SETUPS]
+    if unknown:
+        raise ValueError(f"EXCLUSIVE_TCS_SETUPS: unknown setups {unknown}; see {EXCLUSIVE_TCS_DIR}/setups.yml")
+    return names
+
+
+def exclusive_tcs_angles(setup, sample):
+    """(theta range, phi range) of a sample: the setup's, or the window of epic_angles."""
+    if sample == "epic_angles":
+        return (setup["theta"][0], math.pi / 2), EXCLUSIVE_TCS_PHI_WINDOW
+    return tuple(setup["theta"]), (0.0, 2 * math.pi)
+
+
+def exclusive_tcs_rivet_options(wildcards):
+    """The fiducial range of the sample as options of the Rivet analysis."""
+    setup = EXCLUSIVE_TCS_SETUPS[wildcards.SETUP]
+    theta, phi = exclusive_tcs_angles(setup, wildcards.SAMPLE)
+    ranges = {"Q2": setup["q2"], "Y": setup["y"], "T": setup["t"], "MLL2": setup["mll2"], "TH": theta, "PHI": phi}
+    return ":".join(f"{key}{bound}={values[i]:.10g}" for key, values in ranges.items()
+                    for i, bound in enumerate(("MIN", "MAX")))
+
+
+wildcard_constraints:
+    SETUP="|".join(re.escape(k) for k in EXCLUSIVE_TCS_SETUPS),
+    PROCESS="|".join(EXCLUSIVE_TCS_PROCESS),
+    REFERENCE="bh|massless",
+    SAMPLE="|".join(EXCLUSIVE_TCS_SAMPLES),
+
+
+rule exclusive_tcs_epic:
+    """One EpIC sample: TCSGeneratorService with the cross section of Berger, Diehl and Pire
+    (TCSProcessBDP01), coefficient functions from the DVCS tables (GK, LO), the setup's beams and
+    ranges, an unpolarised lepton and no radiative corrections."""
+    input:
+        script=f"{EXCLUSIVE_TCS_DIR}/scripts/epic_info.py",
+    output:
+        hepmc=temp("sim_output/exclusive_tcs/{SETUP}/epic_{PROCESS}/events.hepmc"),
+        info="sim_output/exclusive_tcs/{SETUP}/epic_{PROCESS}/sample.json",
+        scenario="sim_output/exclusive_tcs/{SETUP}/epic_{PROCESS}/scenario.xml",
+        log="sim_output/exclusive_tcs/{SETUP}/epic_{PROCESS}/epic.log",
+    log:
+        "logs/exclusive_tcs/{SETUP}/epic_{PROCESS}.log",
+    params:
+        dir="sim_output/exclusive_tcs/{SETUP}/epic_{PROCESS}",
+        setup=lambda w: EXCLUSIVE_TCS_SETUPS[w.SETUP],
+        subprocess=lambda w: EXCLUSIVE_TCS_PROCESS[w.PROCESS],
+        decay=lambda w: EXCLUSIVE_TCS_LEPTON[EXCLUSIVE_TCS_SETUPS[w.SETUP]["lepton"]]["epic"],
+        theta=lambda w: exclusive_tcs_angles(EXCLUSIVE_TCS_SETUPS[w.SETUP], f"epic_{w.PROCESS}")[0],
+        phi=lambda w: exclusive_tcs_angles(EXCLUSIVE_TCS_SETUPS[w.SETUP], f"epic_{w.PROCESS}")[1],
+        cells=int(config.get("EXCLUSIVE_TCS_EPIC_CELLS", 2000)),
+        samples=int(config.get("EXCLUSIVE_TCS_EPIC_SAMPLES", 400)),
+        nevents=lambda w: max(2000, EXCLUSIVE_TCS_N_EVENTS // 5) if w.PROCESS == "angles" else EXCLUSIVE_TCS_N_EVENTS,
+        seed=EXCLUSIVE_TCS_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+data=$(realpath "$(dirname "$(command -v epic)")/../share/epic/data")
+mkdir -p {params.dir}/log
+# EpIC reads the configuration of PARTONS from the working directory
+cat > {params.dir}/partons.properties <<EOF
+log.file.path = logger.properties
+environment.configuration.file.path = environment_configuration.dat
+xml.schema.file.path = $data/xmlSchema.partons.xsd
+xml.schema.epic.file.path = $data/xmlSchema.epic.xsd
+database.production.type = MYSQL
+database.production.url = localhost
+database.production.port = 3306
+database.production.dbname = partons
+database.production.user = partons
+database.production.passwd = partons
+database.load.infile.use = false
+database.load.infile.directory = log
+computation.nb.processor = 1
+collinear_distribution.service.batch.size = 1000
+gpd.service.batch.size = 1000
+ccf.service.batch.size = 1000
+observable.service.batch.size = 1000
+EOF
+cat > {params.dir}/logger.properties <<EOF
+enable = true
+default.level = INFO
+print.mode = COUT
+log.folder.path = log
+EOF
+echo "system: eic_xl" > {params.dir}/environment_configuration.dat
+cat > {output.scenario} <<EOF
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<scenario date="2026-12-24" description="exclusive_tcs benchmark: {wildcards.SETUP}, {wildcards.PROCESS}">
+   <task service="TCSGeneratorService" method="generate">
+      <general_configuration>
+         <param name="number_of_events" value="{params.nevents}" />
+         <param name="subprocess_type" value="{params.subprocess}" />
+         <param name="histogram_file_path" value="histograms.root" />
+      </general_configuration>
+      <kinematic_range>
+         <param name="range_y" value="{params.setup[y][0]:.6f}|{params.setup[y][1]:.6f}" />
+         <param name="range_Q2" value="{params.setup[q2][0]:.6e}|{params.setup[q2][1]:.6e}" />
+         <param name="range_t" value="-{params.setup[t][1]:.6f}|-{params.setup[t][0]:.6f}" />
+         <param name="range_Q2Prim" value="{params.setup[mll2][0]:.6f}|{params.setup[mll2][1]:.6f}" />
+         <param name="range_phiL" value="{params.phi[0]:.10f}|{params.phi[1]:.10f}" />
+         <param name="range_phiS" value="0.|6.283185307179586" />
+         <param name="range_thetaL" value="{params.theta[0]:.10f}|{params.theta[1]:.10f}" />
+      </kinematic_range>
+      <experimental_conditions>
+         <param name="lepton_energy" value="{params.setup[ebeam]:.1f}" />
+         <param name="lepton_type" value="e-" />
+         <param name="lepton_helicity" value="0" />
+         <param name="hadron_energy" value="{params.setup[hbeam]:.1f}" />
+         <param name="hadron_type" value="p" />
+         <param name="hadron_polarisation" value="0.|0.|0." />
+      </experimental_conditions>
+      <computation_configuration>
+         <module type="TCSProcessModule" name="TCSProcessBDP01">
+            <module type="TCSScalesModule" name="TCSScalesQ2PrimMultiplier">
+               <param name="lambda" value="1." />
+            </module>
+            <module type="TCSXiConverterModule" name="TCSXiConverterTauToXi">
+            </module>
+            <module type="TCSConvolCoeffFunctionModule" name="TCSCFFFromDVCS">
+               <param name="qcd_order_type" value="LO" />
+               <module type="DVCSConvolCoeffFunctionModule" name="DVCSCFFCMILOU3DTables">
+                  <param name="qcd_order_type" value="LO" />
+                  <param name="cff_set_file" value="$data/DVCSCFFCMILOU3DTables/tables_GK.root" />
+               </module>
+            </module>
+         </module>
+      </computation_configuration>
+      <generator_configuration>
+         <module type="EventGeneratorModule" name="EventGeneratorFOAM">
+            <param name="nCells" value="{params.cells}" />
+            <param name="nSamples" value="{params.samples}" />
+            <param name="nBins" value="{params.samples}" />
+         </module>
+      </generator_configuration>
+      <kinematic_configuration>
+         <module type="TCSKinematicModule" name="TCSKinematicDefault">
+            <param name="decay_type" value="{params.decay}" />
+         </module>
+      </kinematic_configuration>
+      <rc_configuration>
+         <module type="TCSRCModule" name="TCSRCNull">
+         </module>
+      </rc_configuration>
+      <writer_configuration>
+         <module type="WriterModule" name="WriterHepMC3">
+            <param name="output_file_path" value="events.hepmc" />
+            <param name="HepMC3_writer_type" value="ascii" />
+         </module>
+      </writer_configuration>
+   </task>
+</scenario>
+EOF
+(cd {params.dir} && epic --seed={params.seed} --scenario=$PWD/scenario.xml > epic.log 2>&1) || {{ tail -n 50 {output.log}; exit 1; }}
+grep -v 'DVCSCFFCMILOU3DTables::loadGrid' {output.log} > {log}
+python3 {input.script} --events {output.hepmc} --log {output.log} --info {output.info}
+"""
+
+
+rule exclusive_tcs_reference:
+    """The reference Bethe-Heitler sample: with the lepton mass (bh), or without it in the cross
+    section, as EpIC (massless). The first also compares the calculation to the formula EpIC uses."""
+    input:
+        script=f"{EXCLUSIVE_TCS_DIR}/scripts/bh_pairs.py",
+    output:
+        hepmc=temp("sim_output/exclusive_tcs/{SETUP}/reference_{REFERENCE}/events.hepmc"),
+        info="sim_output/exclusive_tcs/{SETUP}/reference_{REFERENCE}/sample.json",
+    log:
+        "logs/exclusive_tcs/{SETUP}/reference_{REFERENCE}.log",
+    params:
+        setup=lambda w: EXCLUSIVE_TCS_SETUPS[w.SETUP],
+        pdg=lambda w: EXCLUSIVE_TCS_LEPTON[EXCLUSIVE_TCS_SETUPS[w.SETUP]["lepton"]]["pdg"],
+        mode=lambda w: "--massless" if w.REFERENCE == "massless" else "--self-test",
+        points=int(config.get("EXCLUSIVE_TCS_REFERENCE_POINTS", 200000)),
+        nevents=EXCLUSIVE_TCS_N_EVENTS,
+        seed=EXCLUSIVE_TCS_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --ebeam {params.setup[ebeam]} --hbeam {params.setup[hbeam]} --lepton {params.pdg} {params.mode} \
+  --y {params.setup[y][0]} {params.setup[y][1]} --q2 {params.setup[q2][0]} {params.setup[q2][1]} \
+  --t {params.setup[t][0]} {params.setup[t][1]} --mll2 {params.setup[mll2][0]} {params.setup[mll2][1]} \
+  --theta {params.setup[theta][0]} {params.setup[theta][1]} --events {params.nevents} --points {params.points} \
+  --seed {params.seed} --output {output.hepmc} --info {output.info} > {log} 2>&1
+"""
+
+
+rule exclusive_tcs_rivet_build:
+    input:
+        source=f"{EXCLUSIVE_TCS_DIR}/rivet/MC_EIC_TCS.cc",
+        info=f"{EXCLUSIVE_TCS_DIR}/rivet/MC_EIC_TCS.info",
+        plot=f"{EXCLUSIVE_TCS_DIR}/rivet/MC_EIC_TCS.plot",
+    output:
+        plugin=f"{EXCLUSIVE_TCS_RIVET}/RivetMC_EIC_TCS.so",
+        info=f"{EXCLUSIVE_TCS_RIVET}/MC_EIC_TCS.info",
+        plot=f"{EXCLUSIVE_TCS_RIVET}/MC_EIC_TCS.plot",
+    log:
+        "logs/exclusive_tcs/rivet_build.log",
+    params:
+        dir=EXCLUSIVE_TCS_RIVET,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cp {input.source} {input.info} {input.plot} {params.dir}/
+(cd {params.dir} && rivet-build RivetMC_EIC_TCS.so MC_EIC_TCS.cc) > {log} 2>&1
+"""
+
+
+rule exclusive_tcs_rivet:
+    """A sample through the Rivet analysis, in the range it was generated in, normalised to the cross
+    section the generator integrated."""
+    input:
+        hepmc="sim_output/exclusive_tcs/{SETUP}/{SAMPLE}/events.hepmc",
+        info="sim_output/exclusive_tcs/{SETUP}/{SAMPLE}/sample.json",
+        plugin=f"{EXCLUSIVE_TCS_RIVET}/RivetMC_EIC_TCS.so",
+    output:
+        yoda="results/exclusive_tcs/{SETUP}/{SAMPLE}.yoda",
+        info="results/exclusive_tcs/{SETUP}/{SAMPLE}.json",
+    log:
+        "logs/exclusive_tcs/{SETUP}/rivet_{SAMPLE}.log",
+    params:
+        rivet=EXCLUSIVE_TCS_RIVET,
+        options=exclusive_tcs_rivet_options,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+picobarn=$(python3 -c "import json; print(1000 * json.load(open('{input.info}'))['cross_section_nb'])")
+RIVET_ANALYSIS_PATH=$PWD/{params.rivet} rivet --analysis MC_EIC_TCS:{params.options} \
+  --cross-section $picobarn -o {output.yoda} {input.hepmc} > {log} 2>&1
+cp {input.info} {output.info}
+"""
+
+
+rule exclusive_tcs_plots:
+    """Every histogram of the analysis, the samples of the full range overlaid (rivet-mkhtml)."""
+    input:
+        yoda=expand("results/exclusive_tcs/{{SETUP}}/{SAMPLE}.yoda", SAMPLE=EXCLUSIVE_TCS_SAMPLES),
+        plot=f"{EXCLUSIVE_TCS_RIVET}/MC_EIC_TCS.plot",
+    output:
+        directory("results/exclusive_tcs/{SETUP}/plots"),
+    log:
+        "logs/exclusive_tcs/{SETUP}/rivet_mkhtml.log",
+    params:
+        rivet=EXCLUSIVE_TCS_RIVET,
+        curves=lambda w: " ".join(
+            f"results/exclusive_tcs/{w.SETUP}/{sample}.yoda:'Title={title}'"
+            for sample, title in (("epic_bh", "EpIC BH"), ("epic_tcs", "EpIC TCS"), ("epic_all", "EpIC sum"),
+                                  ("reference_bh", "reference BH"), ("reference_massless", "reference BH, massless"))),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+RIVET_ANALYSIS_PATH=$PWD/{params.rivet} rivet-mkhtml --no-ratio -o {output} {params.curves} > {log} 2>&1
+"""
+
+
+rule exclusive_tcs_compare:
+    input:
+        yoda=expand("results/exclusive_tcs/{{SETUP}}/{SAMPLE}.yoda", SAMPLE=EXCLUSIVE_TCS_SAMPLES),
+        info=expand("results/exclusive_tcs/{{SETUP}}/{SAMPLE}.json", SAMPLE=EXCLUSIVE_TCS_SAMPLES),
+        setups=f"{EXCLUSIVE_TCS_DIR}/setups.yml",
+        script=f"{EXCLUSIVE_TCS_DIR}/scripts/compare.py",
+    output:
+        "results/exclusive_tcs/{SETUP}/report.md",
+        "results/exclusive_tcs/{SETUP}/tests.json",
+        "results/exclusive_tcs/{SETUP}/comparison.json",
+        "results/exclusive_tcs/{SETUP}/cross_sections.png",
+        "results/exclusive_tcs/{SETUP}/angles.png",
+    params:
+        window=f"{EXCLUSIVE_TCS_PHI_WINDOW[0]} {EXCLUSIVE_TCS_PHI_WINDOW[1]}",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --setups {input.setups} --setup {wildcards.SETUP} \
+  --results results/exclusive_tcs/{wildcards.SETUP} --phi-window {params.window}
+"""
+
+
+rule exclusive_tcs_versions:
+    output:
+        "results/exclusive_tcs/versions.txt",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+{{
+  echo "EpIC: $(cat "$(dirname "$(command -v epic)")/../share/epic/data/version.txt" 2>/dev/null || echo unknown) ($(command -v epic))"
+  echo "Reference: benchmarks/exclusive_tcs/scripts/bh_pairs.py, numpy $(python3 -c 'import numpy; print(numpy.__version__)')"
+  echo "Rivet: $(rivet --version 2>&1 | head -n 1)"
+  head -n 3 /etc/jug_info 2>/dev/null || true
+}} > {output}
+"""
+
+
+rule exclusive_tcs_summary:
+    input:
+        lambda w: expand("results/exclusive_tcs/{SETUP}/report.md", SETUP=exclusive_tcs_selection()),
+        lambda w: expand("results/exclusive_tcs/{SETUP}/plots", SETUP=exclusive_tcs_selection()),
+        "results/exclusive_tcs/versions.txt",
+        definition=f"{EXCLUSIVE_TCS_DIR}/benchmark.json",
+        script=f"{EXCLUSIVE_TCS_DIR}/scripts/summary.py",
+    output:
+        "results/exclusive_tcs/summary.md",
+        "results/exclusive_tcs.json",
+    params:
+        setups=lambda w: " ".join(exclusive_tcs_selection()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --benchmark {input.definition} --results results/exclusive_tcs \
+  --output results/exclusive_tcs.json {params.setups}
+"""
+
+
+rule exclusive_tcs:
+    """Entry point: every selected setup, summarized in results/exclusive_tcs/summary.md."""
+    input:
+        "results/exclusive_tcs/summary.md",
+    message:
+        "See results/exclusive_tcs/summary.md"
+
+
+rule exclusive_tcs_check:
+    """Fail (non-zero exit) unless the benchmark result is pass. The CI collect job runs check.py directly."""
+    input:
+        result="results/exclusive_tcs.json",
+        script=f"{EXCLUSIVE_TCS_DIR}/scripts/check.py",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: "python3 {input.script} {input.result}"

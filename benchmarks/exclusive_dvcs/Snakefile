@@ -1,0 +1,500 @@
+# Exclusive photon benchmark: e p -> e' p' gamma (DVCS and Bethe-Heitler) in EpIC and in MILOU.
+#
+# For every setup of setups.yml (beam energies, fiducial range) six samples are generated,
+#   epic_bh, epic_dvcs, epic_all, milou_bh, milou_dvcs, milou_all
+# (Bethe-Heitler alone, DVCS alone, and their sum with the interference), without radiative
+# corrections. Each goes through the Rivet analysis MC_EIC_DVCS (rivet/), which finds the kinematics
+# from the final state, applies the fiducial range and fills the cross sections; compare.py reads only
+# its YODA files.
+#
+# EpIC and Rivet come with the container. MILOU is taken from the container when it is there
+# (milou on the PATH, tables in ../share/milou) and is built otherwise (milou/build.sh).
+#
+#   snakemake --cores 4 exclusive_dvcs                                   CI selection, 50000 events
+#   snakemake --cores 8 exclusive_dvcs --config EXCLUSIVE_DVCS_SETUPS=all
+#   snakemake --cores 4 results/exclusive_dvcs/ep_10x100/report.md       one setup
+#
+# See README.md for the options and the outputs.
+
+import re
+
+import yaml
+
+EXCLUSIVE_DVCS_DIR = "benchmarks/exclusive_dvcs"
+with open(f"{EXCLUSIVE_DVCS_DIR}/setups.yml") as setups_file:
+    EXCLUSIVE_DVCS_SETUPS = yaml.safe_load(setups_file)
+
+EXCLUSIVE_DVCS_N_EVENTS = int(config.get("EXCLUSIVE_DVCS_N_EVENTS", 50000))
+EXCLUSIVE_DVCS_SEED = int(config.get("EXCLUSIVE_DVCS_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+EXCLUSIVE_DVCS_MILOU_COMMIT = config.get("EXCLUSIVE_DVCS_MILOU_COMMIT", "278a9f97d3e642413b736d0aa005733fe68fc6a4")
+EXCLUSIVE_DVCS_PEPSI_COMMIT = config.get("EXCLUSIVE_DVCS_PEPSI_COMMIT", "5f88ccd6542daabf917672eb26fc7d6d2e5893cd")
+EXCLUSIVE_DVCS_MILOU = "sim_output/exclusive_dvcs/milou"   # bin/milou and share/milou/*.dat
+EXCLUSIVE_DVCS_RIVET = "sim_output/exclusive_dvcs/rivet"
+
+# subprocess_type of EpIC and IPRO of MILOU
+EXCLUSIVE_DVCS_PROCESS = {
+    "bh": {"epic": "BH", "milou": 1},
+    "dvcs": {"epic": "DVCS", "milou": 2},
+    "all": {"epic": "ALL", "milou": 4},
+}
+EXCLUSIVE_DVCS_SAMPLES = [f"{generator}_{process}" for generator in ("epic", "milou") for process in EXCLUSIVE_DVCS_PROCESS]
+
+for _name, _setup in EXCLUSIVE_DVCS_SETUPS.items():
+    if not _setup["t"][1] < _setup["q2"][0] * (1 - _setup["y"][1]):
+        raise ValueError(f"exclusive_dvcs setup {_name}: |t| up to {_setup['t'][1]} reaches Q2 (1 - y) = "
+                         f"{_setup['q2'][0] * (1 - _setup['y'][1]):.3g}, where the Bethe-Heitler cross section "
+                         f"integrated over phi does not exist; see {EXCLUSIVE_DVCS_DIR}/README.md")
+
+
+def exclusive_dvcs_selection():
+    selection = str(config.get("EXCLUSIVE_DVCS_SETUPS", "ci"))
+    if selection == "ci":
+        return [setup for setup, options in EXCLUSIVE_DVCS_SETUPS.items() if options.get("ci")]
+    if selection == "all":
+        return list(EXCLUSIVE_DVCS_SETUPS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in EXCLUSIVE_DVCS_SETUPS]
+    if unknown:
+        raise ValueError(f"EXCLUSIVE_DVCS_SETUPS: unknown setups {unknown}; see {EXCLUSIVE_DVCS_DIR}/setups.yml")
+    return names
+
+
+def exclusive_dvcs_rivet_options(wildcards):
+    """The fiducial range of the setup as options of the Rivet analysis."""
+    setup = EXCLUSIVE_DVCS_SETUPS[wildcards.SETUP]
+    return ":".join(f"{key}{bound}={setup[name][i]:g}"
+                    for key, name in (("Q2", "q2"), ("Y", "y"), ("X", "x"), ("T", "t"))
+                    for i, bound in enumerate(("MIN", "MAX")))
+
+
+wildcard_constraints:
+    SETUP="|".join(re.escape(k) for k in EXCLUSIVE_DVCS_SETUPS),
+    PROCESS="|".join(EXCLUSIVE_DVCS_PROCESS),
+    GENERATOR="epic|milou",
+
+
+rule exclusive_dvcs_milou_build:
+    """MILOU: the container's, or built from its repository with JETSET 7.4 from eic/pepsi."""
+    input:
+        script=f"{EXCLUSIVE_DVCS_DIR}/milou/build.sh",
+        rlu=f"{EXCLUSIVE_DVCS_DIR}/milou/rlu.f",
+    output:
+        milou=f"{EXCLUSIVE_DVCS_MILOU}/bin/milou",
+        tables=directory(f"{EXCLUSIVE_DVCS_MILOU}/share/milou"),
+        version=f"{EXCLUSIVE_DVCS_MILOU}/version.txt",
+    log:
+        "logs/exclusive_dvcs/milou_build.log",
+    params:
+        url=config.get("EXCLUSIVE_DVCS_MILOU_URL", "https://gitlab.com/eic/mceg/milou.git"),
+        commit=EXCLUSIVE_DVCS_MILOU_COMMIT,
+        pepsi_url=config.get("EXCLUSIVE_DVCS_PEPSI_URL", "https://github.com/eic/pepsi.git"),
+        pepsi_commit=EXCLUSIVE_DVCS_PEPSI_COMMIT,
+        dir=EXCLUSIVE_DVCS_MILOU,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+exec > {log} 2>&1
+mkdir -p {params.dir}/bin {params.dir}/share
+installed=$(command -v milou || true)
+if [ -n "$installed" ] && [ -d "$(dirname "$installed")/../share/milou" ]; then
+  ln -sf "$installed" {output.milou}
+  ln -sfn "$(realpath "$(dirname "$installed")/../share/milou")" {output.tables}
+  echo "MILOU: $installed (container)" > {output.version}
+else
+  for repository in "milou {params.url} {params.commit}" "pepsi {params.pepsi_url} {params.pepsi_commit}"; do
+    set -- $repository
+    if [ ! -d {params.dir}/src/$1/.git ]; then git clone $2 {params.dir}/src/$1; fi
+    git -C {params.dir}/src/$1 checkout --detach $3
+  done
+  bash {input.script} {params.dir}/src/milou {params.dir}/src/pepsi/pepsi/jetseten.F {params.dir}
+  {{
+    echo "MILOU: {params.url} commit $(git -C {params.dir}/src/milou rev-parse --short HEAD), built by milou/build.sh"
+    echo "JETSET 7.4: pepsi/jetseten.F of {params.pepsi_url} commit $(git -C {params.dir}/src/pepsi rev-parse --short HEAD)"
+  }} > {output.version}
+fi
+"""
+
+
+rule exclusive_dvcs_milou:
+    """One MILOU sample. The steering card is dvcs.steer.eic of MILOU's repository (amplitudes of the
+    GPD model at NLO, exponential t dependence with b = 5 GeV-2) with the setup's beams and ranges, no
+    radiative corrections and no cuts on the laboratory energies and angles."""
+    input:
+        milou=f"{EXCLUSIVE_DVCS_MILOU}/bin/milou",
+        tables=f"{EXCLUSIVE_DVCS_MILOU}/share/milou",
+    output:
+        events=temp("sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}/asc_15x50_dvcs.out"),
+        bases="sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}/bases_ele_ipro2_5x50.out",
+        steer="sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}/dvcs.steer",
+        log="sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}/milou.log",
+    log:
+        "logs/exclusive_dvcs/{SETUP}/milou_{PROCESS}.log",
+    params:
+        dir="sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}",
+        setup=lambda w: EXCLUSIVE_DVCS_SETUPS[w.SETUP],
+        charge=lambda w: -1 if EXCLUSIVE_DVCS_SETUPS[w.SETUP]["lepton"] == "e-" else 1,
+        ipro=lambda w: EXCLUSIVE_DVCS_PROCESS[w.PROCESS]["milou"],
+        ncall=int(config.get("EXCLUSIVE_DVCS_MILOU_NCALL", 50000)),
+        nevents=EXCLUSIVE_DVCS_N_EVENTS,
+        seed=EXCLUSIVE_DVCS_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cat > {output.steer} <<EOF
+LIST
+C exclusive_dvcs benchmark: {wildcards.SETUP}, {wildcards.PROCESS}
+C generation in log(x), log(Q2)
+EXP    1
+SEED   {params.seed}
+FIXED  FALSE
+C beams: lepton (sign: direction), proton; lepton charge; no polarisation
+ELEP   -{params.setup[ebeam]:.1f}
+ETARG  {params.setup[hbeam]:.1f}
+LCHAR  {params.charge}
+LPOL   0.
+TPOL   0.
+ZTAR   1.
+ATAR   1.
+SPIN   1.
+C no radiative corrections, elastic proton
+IRAD   0
+IELAS  1
+IRFRA  1
+PROSPLIT  1.
+EPSM   0.08
+C GPD-based amplitudes (not the FFS or dipole parametrisations)
+TINTIN  FALSE
+BTIN    5.00
+RTIN    0.55
+F2QCD   FALSE
+DIPOLE  TRUE
+C integration and generation
+IGEN   0
+NGEN   {params.nevents}
+NPRINT 0
+NCALL  {params.ncall}
+ITMX1  5
+ITMX2  5
+IDEBUG 0
+NXGRID 58
+NQGRID 40
+C process: 1 BH, 2 DVCS, 4 BH+DVCS(+INT)
+IPRO   {params.ipro}
+C NLO
+IORD   2
+XMIN   {params.setup[x][0]:.6e}
+XMAX   {params.setup[x][1]:.6e}
+QMIN   {params.setup[q2][0]:.6f}
+QMAX   {params.setup[q2][1]:.6f}
+TMIN   -{params.setup[t][0]:.6f}
+TMAX   -{params.setup[t][1]:.6f}
+MYMIN  1.13
+MYMAX  30.
+C angles integrated
+NSET   2
+PHI    0.
+PPHI   0.
+THETA  0.
+TWIST3  FALSE
+C t dependence exp(b t), b = 5 GeV-2
+ITFORM   0
+BQCST    5.00
+BQSLOPE  0.0
+BGCST    5.00
+BGSLOPE  0.0
+Q0SQ     2.0
+X0DEF    0.1e0
+C no laboratory cuts
+THLMIN  0.0
+THLMAX  180.0
+ELMIN   0.0
+THGMIN  0.0
+THGMAX  180.0
+EIMIN   0.000001
+YMIN    {params.setup[y][0]:.6f}
+YMAX    {params.setup[y][1]:.6f}
+M12MIN  0.
+ELMB    0.
+EGMB    0.
+END
+STOP
+EOF
+milou=$PWD/{input.milou}
+ln -sf $PWD/{input.tables}/*.dat {params.dir}/
+# MILOU prints one HBOOK error per event (it fills its ntuple with an initial-state photon it did not
+# generate) and, for the sum of processes, a debug line per integrand call: neither is kept
+(cd {params.dir} && "$milou" 2>&1 | grep -a -v -E 'ERROR in HFNT|results\\(' > milou.log) || {{ tail -n 50 {output.log}; exit 1; }}
+cp {output.log} {log}
+grep -q 'Total cross-section' {output.bases}
+"""
+
+
+rule exclusive_dvcs_milou_hepmc:
+    input:
+        events="sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}/asc_15x50_dvcs.out",
+        bases="sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}/bases_ele_ipro2_5x50.out",
+        script=f"{EXCLUSIVE_DVCS_DIR}/scripts/milou2hepmc.py",
+    output:
+        hepmc=temp("sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}/events.hepmc"),
+        info="sim_output/exclusive_dvcs/{SETUP}/milou_{PROCESS}/sample.json",
+    params:
+        nevents=EXCLUSIVE_DVCS_N_EVENTS,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --events {input.events} --bases {input.bases} --output {output.hepmc} --info {output.info} \
+  --max-events {params.nevents}
+"""
+
+
+rule exclusive_dvcs_epic:
+    """One EpIC sample: the scenario of the ePIC production (eic/EpIC_generator_MC_samples: BMJ12 cross
+    section, GK coefficient functions from EpIC's tables at LO) with the setup's beams and ranges, the
+    full range of phi, an unpolarised lepton and no radiative corrections."""
+    input:
+        script=f"{EXCLUSIVE_DVCS_DIR}/scripts/epic_info.py",
+    output:
+        hepmc=temp("sim_output/exclusive_dvcs/{SETUP}/epic_{PROCESS}/events.hepmc"),
+        info="sim_output/exclusive_dvcs/{SETUP}/epic_{PROCESS}/sample.json",
+        scenario="sim_output/exclusive_dvcs/{SETUP}/epic_{PROCESS}/scenario.xml",
+        log="sim_output/exclusive_dvcs/{SETUP}/epic_{PROCESS}/epic.log",
+    log:
+        "logs/exclusive_dvcs/{SETUP}/epic_{PROCESS}.log",
+    params:
+        dir="sim_output/exclusive_dvcs/{SETUP}/epic_{PROCESS}",
+        setup=lambda w: EXCLUSIVE_DVCS_SETUPS[w.SETUP],
+        subprocess=lambda w: EXCLUSIVE_DVCS_PROCESS[w.PROCESS]["epic"],
+        cells=int(config.get("EXCLUSIVE_DVCS_EPIC_CELLS", 2000)),
+        samples=int(config.get("EXCLUSIVE_DVCS_EPIC_SAMPLES", 400)),
+        nevents=EXCLUSIVE_DVCS_N_EVENTS,
+        seed=EXCLUSIVE_DVCS_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+data=$(realpath "$(dirname "$(command -v epic)")/../share/epic/data")
+mkdir -p {params.dir}/log
+# EpIC reads the configuration of PARTONS from the working directory
+cat > {params.dir}/partons.properties <<EOF
+log.file.path = logger.properties
+environment.configuration.file.path = environment_configuration.dat
+xml.schema.file.path = $data/xmlSchema.partons.xsd
+xml.schema.epic.file.path = $data/xmlSchema.epic.xsd
+database.production.type = MYSQL
+database.production.url = localhost
+database.production.port = 3306
+database.production.dbname = partons
+database.production.user = partons
+database.production.passwd = partons
+database.load.infile.use = false
+database.load.infile.directory = log
+computation.nb.processor = 1
+collinear_distribution.service.batch.size = 1000
+gpd.service.batch.size = 1000
+ccf.service.batch.size = 1000
+observable.service.batch.size = 1000
+EOF
+cat > {params.dir}/logger.properties <<EOF
+enable = true
+default.level = INFO
+print.mode = COUT
+log.folder.path = log
+EOF
+echo "system: eic_xl" > {params.dir}/environment_configuration.dat
+cat > {output.scenario} <<EOF
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<scenario date="2026-12-23" description="exclusive_dvcs benchmark: {wildcards.SETUP}, {wildcards.PROCESS}">
+   <task service="DVCSGeneratorService" method="generate">
+      <general_configuration>
+         <param name="number_of_events" value="{params.nevents}" />
+         <param name="subprocess_type" value="{params.subprocess}" />
+         <param name="histogram_file_path" value="histograms.root" />
+      </general_configuration>
+      <kinematic_range>
+         <param name="range_xB" value="{params.setup[x][0]:.6e}|{params.setup[x][1]:.6e}" />
+         <param name="range_t" value="-{params.setup[t][1]:.6f}|-{params.setup[t][0]:.6f}" />
+         <param name="range_Q2" value="{params.setup[q2][0]:.6f}|{params.setup[q2][1]:.6f}" />
+         <param name="range_phi" value="0.|6.283185307179586" />
+         <param name="range_phiS" value="0.|6.283185307179586" />
+         <param name="range_y" value="{params.setup[y][0]:.6f}|{params.setup[y][1]:.6f}" />
+      </kinematic_range>
+      <experimental_conditions>
+         <param name="lepton_energy" value="{params.setup[ebeam]:.1f}" />
+         <param name="lepton_type" value="{params.setup[lepton]}" />
+         <param name="lepton_helicity" value="0" />
+         <param name="hadron_energy" value="{params.setup[hbeam]:.1f}" />
+         <param name="hadron_type" value="p" />
+         <param name="hadron_polarisation" value="0.|0.|0." />
+      </experimental_conditions>
+      <computation_configuration>
+         <module type="DVCSProcessModule" name="DVCSProcessBMJ12">
+            <module type="DVCSScalesModule" name="DVCSScalesQ2Multiplier">
+               <param name="lambda" value="1." />
+            </module>
+            <module type="DVCSXiConverterModule" name="DVCSXiConverterXBToXi">
+            </module>
+            <module type="DVCSConvolCoeffFunctionModule" name="DVCSCFFCMILOU3DTables">
+               <param name="qcd_order_type" value="LO" />
+               <param name="cff_set_file" value="$data/DVCSCFFCMILOU3DTables/tables_GK.root" />
+            </module>
+         </module>
+      </computation_configuration>
+      <generator_configuration>
+         <module type="EventGeneratorModule" name="EventGeneratorFOAM">
+            <param name="nCells" value="{params.cells}" />
+            <param name="nSamples" value="{params.samples}" />
+            <param name="nBins" value="{params.samples}" />
+         </module>
+      </generator_configuration>
+      <kinematic_configuration>
+         <module type="DVCSKinematicModule" name="DVCSKinematicDefault">
+         </module>
+      </kinematic_configuration>
+      <rc_configuration>
+         <module type="DVCSRCModule" name="DVCSRCNull">
+         </module>
+      </rc_configuration>
+      <writer_configuration>
+         <module type="WriterModule" name="WriterHepMC3">
+            <param name="output_file_path" value="events.hepmc" />
+            <param name="HepMC3_writer_type" value="ascii" />
+         </module>
+      </writer_configuration>
+   </task>
+</scenario>
+EOF
+(cd {params.dir} && epic --seed={params.seed} --scenario=$PWD/scenario.xml > epic.log 2>&1) || {{ tail -n 50 {output.log}; exit 1; }}
+grep -v 'DVCSCFFCMILOU3DTables::loadGrid' {output.log} > {log}
+python3 {input.script} --events {output.hepmc} --log {output.log} --info {output.info}
+"""
+
+
+rule exclusive_dvcs_rivet_build:
+    input:
+        source=f"{EXCLUSIVE_DVCS_DIR}/rivet/MC_EIC_DVCS.cc",
+        info=f"{EXCLUSIVE_DVCS_DIR}/rivet/MC_EIC_DVCS.info",
+        plot=f"{EXCLUSIVE_DVCS_DIR}/rivet/MC_EIC_DVCS.plot",
+    output:
+        plugin=f"{EXCLUSIVE_DVCS_RIVET}/RivetMC_EIC_DVCS.so",
+        info=f"{EXCLUSIVE_DVCS_RIVET}/MC_EIC_DVCS.info",
+        plot=f"{EXCLUSIVE_DVCS_RIVET}/MC_EIC_DVCS.plot",
+    log:
+        "logs/exclusive_dvcs/rivet_build.log",
+    params:
+        dir=EXCLUSIVE_DVCS_RIVET,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cp {input.source} {input.info} {input.plot} {params.dir}/
+(cd {params.dir} && rivet-build RivetMC_EIC_DVCS.so MC_EIC_DVCS.cc) > {log} 2>&1
+"""
+
+
+rule exclusive_dvcs_rivet:
+    """A sample through the Rivet analysis, in the setup's fiducial range, normalised to the cross
+    section the generator integrated."""
+    input:
+        hepmc="sim_output/exclusive_dvcs/{SETUP}/{GENERATOR}_{PROCESS}/events.hepmc",
+        info="sim_output/exclusive_dvcs/{SETUP}/{GENERATOR}_{PROCESS}/sample.json",
+        plugin=f"{EXCLUSIVE_DVCS_RIVET}/RivetMC_EIC_DVCS.so",
+    output:
+        yoda="results/exclusive_dvcs/{SETUP}/{GENERATOR}_{PROCESS}.yoda",
+        info="results/exclusive_dvcs/{SETUP}/{GENERATOR}_{PROCESS}.json",
+    log:
+        "logs/exclusive_dvcs/{SETUP}/rivet_{GENERATOR}_{PROCESS}.log",
+    params:
+        rivet=EXCLUSIVE_DVCS_RIVET,
+        options=exclusive_dvcs_rivet_options,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+picobarn=$(python3 -c "import json; print(1000 * json.load(open('{input.info}'))['cross_section_nb'])")
+RIVET_ANALYSIS_PATH=$PWD/{params.rivet} rivet --analysis MC_EIC_DVCS:{params.options} \
+  --cross-section $picobarn -o {output.yoda} {input.hepmc} > {log} 2>&1
+cp {input.info} {output.info}
+"""
+
+
+rule exclusive_dvcs_plots:
+    """Every histogram of the analysis, the six samples overlaid (rivet-mkhtml)."""
+    input:
+        yoda=expand("results/exclusive_dvcs/{{SETUP}}/{SAMPLE}.yoda", SAMPLE=EXCLUSIVE_DVCS_SAMPLES),
+        plot=f"{EXCLUSIVE_DVCS_RIVET}/MC_EIC_DVCS.plot",
+    output:
+        directory("results/exclusive_dvcs/{SETUP}/plots"),
+    log:
+        "logs/exclusive_dvcs/{SETUP}/rivet_mkhtml.log",
+    params:
+        rivet=EXCLUSIVE_DVCS_RIVET,
+        curves=lambda w: " ".join(
+            f"results/exclusive_dvcs/{w.SETUP}/{generator}_{process}.yoda:'Title={title} {label}'"
+            for generator, title in (("epic", "EpIC"), ("milou", "MILOU"))
+            for process, label in (("bh", "BH"), ("dvcs", "DVCS"), ("all", "sum"))),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+RIVET_ANALYSIS_PATH=$PWD/{params.rivet} rivet-mkhtml --no-ratio -o {output} {params.curves} > {log} 2>&1
+"""
+
+
+rule exclusive_dvcs_compare:
+    input:
+        yoda=expand("results/exclusive_dvcs/{{SETUP}}/{SAMPLE}.yoda", SAMPLE=EXCLUSIVE_DVCS_SAMPLES),
+        info=expand("results/exclusive_dvcs/{{SETUP}}/{SAMPLE}.json", SAMPLE=EXCLUSIVE_DVCS_SAMPLES),
+        setups=f"{EXCLUSIVE_DVCS_DIR}/setups.yml",
+        script=f"{EXCLUSIVE_DVCS_DIR}/scripts/compare.py",
+    output:
+        "results/exclusive_dvcs/{SETUP}/report.md",
+        "results/exclusive_dvcs/{SETUP}/tests.json",
+        "results/exclusive_dvcs/{SETUP}/comparison.json",
+        "results/exclusive_dvcs/{SETUP}/cross_sections.png",
+        "results/exclusive_dvcs/{SETUP}/phi.png",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --setups {input.setups} --setup {wildcards.SETUP} \
+  --results results/exclusive_dvcs/{wildcards.SETUP}
+"""
+
+
+rule exclusive_dvcs_versions:
+    input:
+        milou=f"{EXCLUSIVE_DVCS_MILOU}/version.txt",
+    output:
+        "results/exclusive_dvcs/versions.txt",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+{{
+  echo "EpIC: $(cat "$(dirname "$(command -v epic)")/../share/epic/data/version.txt" 2>/dev/null || echo unknown) ($(command -v epic))"
+  cat {input.milou}
+  echo "Rivet: $(rivet --version 2>&1 | head -n 1)"
+  head -n 3 /etc/jug_info 2>/dev/null || true
+}} > {output}
+"""
+
+
+rule exclusive_dvcs_summary:
+    input:
+        lambda w: expand("results/exclusive_dvcs/{SETUP}/report.md", SETUP=exclusive_dvcs_selection()),
+        lambda w: expand("results/exclusive_dvcs/{SETUP}/plots", SETUP=exclusive_dvcs_selection()),
+        "results/exclusive_dvcs/versions.txt",
+        definition=f"{EXCLUSIVE_DVCS_DIR}/benchmark.json",
+        script=f"{EXCLUSIVE_DVCS_DIR}/scripts/summary.py",
+    output:
+        "results/exclusive_dvcs/summary.md",
+        "results/exclusive_dvcs.json",
+    params:
+        setups=lambda w: " ".join(exclusive_dvcs_selection()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --benchmark {input.definition} --results results/exclusive_dvcs \
+  --output results/exclusive_dvcs.json {params.setups}
+"""
+
+
+rule exclusive_dvcs:
+    """Entry point: every selected setup, summarized in results/exclusive_dvcs/summary.md."""
+    input:
+        "results/exclusive_dvcs/summary.md",
+    message:
+        "See results/exclusive_dvcs/summary.md"
+
+
+rule exclusive_dvcs_check:
+    """Fail (non-zero exit) unless the benchmark result is pass. The CI collect job runs check.py directly."""
+    input:
+        result="results/exclusive_dvcs.json",
+        script=f"{EXCLUSIVE_DVCS_DIR}/scripts/check.py",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: "python3 {input.script} {input.result}"

@@ -1,0 +1,26 @@
+Name: MC_EIC_DVCS
+Summary: Exclusive photon electroproduction (DVCS and Bethe-Heitler) at the EIC
+Status: UNVALIDATED
+Authors:
+ - ePIC generator benchmarks
+Beams: [[e-, p+], [e+, p+], [p+, e-], [p+, e+]]
+Options:
+ - Q2MIN=*
+ - Q2MAX=*
+ - YMIN=*
+ - YMAX=*
+ - XMIN=*
+ - XMAX=*
+ - TMIN=*
+ - TMAX=*
+ - PHICUT=*
+Description:
+  'Cross sections of $e p \to e^\prime p^\prime \gamma$ in a fiducial range of $Q^2$, $y$, $x_B$ and $|t|$,
+  against $Q^2$, $x_B$, $y$, $W$, $|t|$ (also in ranges of $x_B$) and the azimuth $\phi$ between the lepton
+  plane and the plane of the virtual and the real photon (Trento convention; also in ranges of $|t|$), and
+  against laboratory quantities of the scattered lepton, the photon and the proton. The kinematics come from
+  the final state only: the scattered lepton, the proton and the photon that is hardest in the proton rest
+  frame; $t$ is $(q - q^\prime)^2$. Counters give the fiducial cross section and the part of it that violates
+  four-momentum conservation. All cross sections are in nb. The fiducial range is set with the options
+  Q2MIN, Q2MAX (GeV$^2$), YMIN, YMAX, XMIN, XMAX, TMIN, TMAX ($|t|$, GeV$^2$) and PHICUT (rad; $\phi$ within
+  PHICUT of 0 or $2\pi$ is excluded).'
