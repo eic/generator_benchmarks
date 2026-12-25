@@ -311,6 +311,7 @@ Sartre is the container's (`eic_xl`, eic-spack package `sartre`,
 | --- | --- | --- |
 | `sartreMain` | Spack installs the library and the table tools (`tableInspector`), not the example programs | rule `exclusive_vm_sartre_main`: `$SARTRE_DIR/examples` compiled against the installed library |
 | amplitude tables | Sartre reads them from `$SARTRE_DIR/tables`, read-only in the container | `sim_output/exclusive_vm/sartre/tables`; `sartreMain` runs with `SARTRE_DIR=sim_output/exclusive_vm/sartre` |
+| Gemini data (`gemini/tbl`, `gemini/tl`) | read from `$SARTRE_DIR/gemini` at start-up, also without nuclear breakup | `sim_output/exclusive_vm/sartre/gemini`: link to the container's |
 
 ### Non-UPC fix (in eic-spack)
 

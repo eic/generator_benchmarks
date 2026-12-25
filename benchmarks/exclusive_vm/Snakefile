@@ -29,7 +29,7 @@ EXCLUSIVE_VM_SHARED_SCRIPTS = [f"{EXCLUSIVE_VM_DIR}/scripts/{name}.py" for name 
 EXCLUSIVE_VM_N_EVENTS = int(config.get("EXCLUSIVE_VM_N_EVENTS", 100000))
 EXCLUSIVE_VM_SEED = int(config.get("EXCLUSIVE_VM_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
 EXCLUSIVE_VM_TABLE_SERVER = config.get("EXCLUSIVE_VM_TABLE_SERVER", "https://rhig.physics.yale.edu/~ullrich/sartre-tables")
-EXCLUSIVE_VM_SARTRE = "sim_output/exclusive_vm/sartre"   # SARTRE_DIR at run time: sartreMain (bin/) and tables (tables/)
+EXCLUSIVE_VM_SARTRE = "sim_output/exclusive_vm/sartre"   # SARTRE_DIR at run time: sartreMain (bin/), tables (tables/), gemini/ (link)
 
 EXCLUSIVE_VM_MESON = {  # eSTARlight PROD_PID, Sartre vectorMesonId and the decay daughter of sartreMain (userInt)
     "phi": {"pid": 333, "daughter": 321},
@@ -80,7 +80,9 @@ wildcard_constraints:
 
 
 rule exclusive_vm_sartre_main:
-    """sartreMain, Sartre's example main program, compiled against the container's Sartre ($SARTRE_DIR).
+    """sartreMain, Sartre's example main program, compiled against the container's Sartre ($SARTRE_DIR),
+    and the local SARTRE_DIR it runs with: tables/ (filled per table set) and a link to the container's
+    gemini/, whose data files Sartre reads at start-up even without nuclear breakup.
     The container's Sartre 2.20.1 carries the non-UPC fix of eic-spack (README.md, Sartre)."""
     output:
         f"{EXCLUSIVE_VM_SARTRE}/bin/sartreMain",
@@ -88,6 +90,7 @@ rule exclusive_vm_sartre_main:
         "logs/exclusive_vm/sartre_main.log",
     params:
         build=f"{EXCLUSIVE_VM_SARTRE}/build-examples",
+        sartre=EXCLUSIVE_VM_SARTRE,
     threads: 4
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
@@ -101,6 +104,8 @@ rm -rf {params.build}
 cmake -S $SARTRE_DIR/examples -B {params.build} -DCMAKE_BUILD_TYPE=Release
 cmake --build {params.build} -j {threads} --target sartreMain
 cp {params.build}/sartreMain {output}
+ln -sfn $SARTRE_DIR/gemini {params.sartre}/gemini
+ls {params.sartre}/gemini/tbl/chart.tbl
 """
 
 
