@@ -190,7 +190,12 @@ def main():
         while opener.is_alive():
             opener.join(timeout=1)
             if opener.is_alive() and sherpa.poll() is not None:
-                sys.exit(f"Sherpa ended with exit code {sherpa.returncode} before writing events; see {args.log}")
+                # the files it left tell where the events went, if it wrote them under another name
+                files = ", ".join(
+                    f"{name} ({os.lstat(os.path.join(workdir, name)).st_size} bytes)" for name in sorted(os.listdir(workdir))
+                )
+                sys.exit(f"Sherpa ended with exit code {sherpa.returncode} before writing events; see {args.log}\n"
+                         f"files of its working directory: {files}")  # fmt: skip
         with opened["stream"] as stream, open(args.output, "w") as out:
             events = Filter(out, args.y if args.photoproduction else None)
             events.run(stream)
