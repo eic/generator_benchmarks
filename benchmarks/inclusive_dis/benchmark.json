@@ -1,0 +1,6 @@
+{
+  "name": "inclusive_dis",
+  "title": "Inclusive neutral-current DIS: Pythia 8, Herwig 7 and Sherpa vs reference",
+  "description": "Leading-order e p -> e' X of Pythia 8, Herwig 7 and Sherpa with one LHAPDF set through one Rivet analysis, against the quark-parton-model cross section integrated with the same set: fiducial cross section, its dependence on Q2, x and y from the scattered electron, the electron's x and Q2 against the hard process each generator records, and four-momentum conservation",
+  "target": "1.0"
+}

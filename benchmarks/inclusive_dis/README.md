@@ -1,0 +1,151 @@
+# Inclusive DIS benchmark: Pythia 8, Herwig 7 and Sherpa vs a leading-order reference
+
+Compares inclusive neutral-current DIS, e⁻ p → e⁻ X, of
+[Pythia 8](https://pythia.org), [Herwig 7](https://herwig.hepforge.org) and
+[Sherpa](https://sherpa-team.gitlab.io) at leading order with a reference calculation: the
+quark-parton-model cross section integrated with the same LHAPDF set.
+
+At leading order the cross section in Q², x and y of the scattered electron is fixed by the parton
+distributions and the electroweak couplings,
+
+    d²σ/dx dQ² = 2πα²/(x Q⁴) · [ Y₊ F₂ + Y₋ xF₃ ],    Y± = 1 ± (1 − y)²,
+
+and neither shower nor hadronisation should change it. A generator configured with the same
+distributions, scale and couplings has to reproduce it; where one does not, either a setting
+differs or the event record is not what the hard process generated.
+
+```
+setups.yml ─┬─ Pythia 8  (pythia8/dis.cc) ─────────┐
+            ├─ Sherpa    (Amegic, LO) ─────────────┼─ Rivet MC_EIC_DIS ─┐
+            ├─ Herwig 7  (MEDISNC, LO) ────────────┘                    ├─ compare.py ─ report.md, tests.json
+            └─ dis_reference.py (α(0) and running α) ───────────────────┘      └─ summary.py ─ summary.md
+```
+
+## Samples
+
+| sample | process | α | settings that differ from the generator's defaults |
+| --- | --- | --- | --- |
+| `pythia8` | `WeakBosonExchange:ff2ff(t:gmZ)`, shower as in Pythia's DIS examples (`dipoleRecoil`) | α(0) | `factorScale2 = 6`, `mHatMin = 1`, `pTHatMinDiverge = 0.5`, `alphaEMorder = 0` (finding 1) |
+| `sherpa` | `11 93 -> 11 93`, Amegic, default (METS) scale | α(0) (`EW_SCHEME: alpha0`) | no QED radiation (`YFS`, `ME_QED`), no multiple interactions (finding 3) |
+| `herwig` | `MEDISNC`, angular-ordered shower | running | no upper Q² limit, no parton distribution for the electron (finding 4) |
+
+All use one LHAPDF set for the proton (`pdf` of the setup), no QED radiation from the lepton, and
+start at 0.9 times the lower Q² edge of the fiducial range. `scripts/pdfsets.sh` collects the sets:
+the setup's and the two Herwig loads at start-up (CT14lo, CT14nlo), from `LHAPDF_DATA_PATH`, from the
+set Sherpa ships, or by download from lhapdfsets.web.cern.ch.
+
+The reference (`scripts/dis_reference.py`) has F₂ and xF₃ of the quark-parton model with photon and Z
+exchange, five massless flavours, F_L = 0, scale Q², and α either fixed at α(0) or running as in
+Pythia and ThePEG. It is integrated with the midpoint rule in (ln Q², ln y) and binned as the Rivet
+analysis bins (`rivet/binning.json`). Each generator is compared with the reference that has its α.
+
+## Checks
+
+Per setup and generator, in the fiducial range (Q², y, W² of `setups.yml`), kinematics from the
+scattered electron (Rivet analysis `MC_EIC_DIS`):
+
+| test | quantity | passes when |
+| --- | --- | --- |
+| `<generator>_cross_section` | fiducial cross section / reference | within 3 % of 1 |
+| `<generator>_shape` | the same in 5 groups of bins of each of log Q², log x, y: largest deviation | within 5 % of 1 |
+| `<generator>_electron_x` | part of the events whose electron x is more than 2 % from the parton momentum fraction recorded for the hard process (`GenPdfInfo`) | at most 5 % |
+| `<generator>_electron_q2` | part of the events whose electron Q² is more than 2 % from the recorded scale squared | at most 1 % |
+| `<generator>_momentum` | part of the cross section in events violating four-momentum conservation (10⁻⁴ √s) | at most 10⁻³ |
+| `reference_convergence` | change of the reference when its grid is halved | at most 10⁻³ |
+
+A check passes when its range is reached within two standard errors. The two `electron` checks
+compare with what each generator writes into its event record; the recorded scale is the generator's
+factorisation scale, which need not be Q².
+
+## Findings
+
+Container `eic_xl:nightly` (Pythia 8.316, Sherpa 3.0.5, Herwig 7.3.0, Rivet 4.1.5),
+NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
+
+| setup | generator | σ fiducial [nb] | reference [nb] | ratio | largest deviation in bins | x shifted | Q² shifted |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `ep_10x100` | Pythia 8 | 40.77 ± 0.14 | 41.13 | 0.991 ± 0.003 | −1.8 % | 10.1 % | 0.4 % |
+| | Sherpa | 41.27 ± 0.14 | 41.13 | 1.004 ± 0.004 | −3.2 % (lowest x) | 4.1 % | 3.6 % |
+| | Herwig 7 | 43.85 ± 0.15 | 43.55 | 1.007 ± 0.003 | −3.6 % (highest x) | 3.9 % | 2.9 % |
+| `ep_18x275` | Pythia 8 | 63.96 ± 0.24 | 64.18 | 0.997 ± 0.004 | −1.2 % | 16.9 % | 0.5 % |
+| | Sherpa | 64.40 ± 0.24 | 64.18 | 1.003 ± 0.004 | −11.4 % (y > 0.45) | 5.7 % | 4.1 % |
+| | Herwig 7 | 69.08 ± 0.25 | 68.05 | 1.015 ± 0.004 | +4.3 % | 4.1 % | 2.2 % |
+
+24 of 32 checks pass; the benchmark result is **fail** by design until the items below are resolved.
+
+1. **Pythia 8 defaults do not give the leading-order DIS cross section.** At 10×100 GeV, with only
+   the process and Q² > 9 GeV² set, the fiducial cross section is 0.938 ± 0.005 of the reference,
+   falling to 0.5 at the highest y. Three defaults cause this:
+   - `SigmaProcess:factorScale2 = 1` (transverse mass, not Q²): 0.938 → 0.983 with `= 6` (−t̂);
+   - `PhaseSpace:pTHatMinDiverge = 1` GeV removes y > 1 − 1/Q²: 0.983 → 0.990 with `= 0.5`,
+     and the y dependence becomes flat;
+   - `PhaseSpace:mHatMin = 4` GeV removes x·s < 16 GeV² (set to 1; its effect was not measured
+     separately).
+
+   With these and α(0) Pythia 8 agrees within 1 % in every bin.
+2. **Pythia 8: x of the electron differs from the hard process's x in 10–17 % of the events** by more
+   than 2 % (median ratio 0.992), while Q² is kept. The cross section in x and y is not visibly
+   affected.
+3. **Sherpa: 11 % deficit at y > 0.45 (lowest x) at 18×275 GeV**, 3 % at 10×100 GeV, with the
+   integrated cross section right to 0.4 %; in 4 % of the events the electron's Q² differs from the
+   recorded scale. `SHOWER: {KIN_SCHEME: 1}` (as in Sherpa's HERA example) gives identical events.
+   Two technical points: Comix does not return from colour sampling for this 2 → 2 process (Amegic
+   is used), and a scale `VAR{Abs2(p[2]-p[0])}` is negative, which leaves the integration without
+   points.
+4. **Herwig 7: `snippets/EPCollider.in` leaves a parton distribution on the electron**
+   (`LeptonLeptonPDF`). With it the electron's x
+   and Q² are not those of the hard process in 21–24 % and 15–16 % of the events, the cross section
+   against x and y is off by up to 16 %, and the integrated cross section is 4.6 % high at
+   18×275 GeV (numbers of the previous run of this benchmark). The benchmark sets `e-:PDF` to `NoPDF`: the cross section then agrees within 1.5 %
+   and within 5 % in all groups of bins, and the shifted parts fall to 4 % (x) and 2–3 % (Q²), the
+   latter still above the 1 % of the check. Herwig's default cut `NeutralCurrentCut:MaxQ2` removes
+   everything above 100 GeV²; the benchmark lifts it.
+5. **α**: Pythia 8 and Sherpa are run with α(0); Herwig's α runs, which raises the cross section by
+   5.9 % (10×100) and 6.0 % (18×275) in the reference.
+6. **Four-momentum** is conserved in every event of the three generators.
+
+Not established: which step moves the electron in the remaining 2–4 % of Herwig's and Sherpa's events. Both were tried without their
+shower; Herwig 7.3.0 then stops on an assertion (`ThreeVector::unit`) and Sherpa 3.0.5 on colour
+checks, so the attribution to the shower is a hypothesis. The remaining 0.9 % (2.5 standard errors)
+of Pythia 8 at 10×100 GeV is not explained either; bottom quarks contribute 0.1 % and charm 9 % of
+the reference.
+
+## Usage
+
+```bash
+snakemake --cores 4 inclusive_dis                                    # CI selection, 100000 events
+snakemake --cores 8 inclusive_dis --config INCLUSIVE_DIS_SETUPS=all
+snakemake --cores 4 results/inclusive_dis/ep_10x100/report.md        # one setup
+snakemake --cores 1 inclusive_dis_check                              # non-zero exit unless all checks pass
+```
+
+| option (`--config`) | default | meaning |
+| --- | --- | --- |
+| `INCLUSIVE_DIS_SETUPS` | `ci` | `ci`, `all`, or a comma-separated list of setups |
+| `INCLUSIVE_DIS_N_EVENTS` | 100000 | events per sample |
+| `INCLUSIVE_DIS_SEED` | `BENCHMARK_RNG_SEED` or 1 | random seed |
+| `INCLUSIVE_DIS_REFERENCE_POINTS` | 1000 | grid points per dimension of the reference |
+
+A full run of the CI selection takes about 10 minutes on 4 cores; Sherpa's samples take longest.
+
+## Outputs
+
+| file | content |
+| --- | --- |
+| `results/inclusive_dis/summary.md` | all setups and generators on one page |
+| `results/inclusive_dis.json` | benchmark result (collect_tests format) |
+| `results/inclusive_dis/<setup>/report.md` | numbers, ratios in groups of bins, checks |
+| `results/inclusive_dis/<setup>/cross_sections.png` | cross section against Q², x, y with ratios to the reference |
+| `results/inclusive_dis/<setup>/plots/` | every histogram of the analysis (rivet-mkhtml) |
+| `results/inclusive_dis/<setup>/<generator>.yoda`, `reference_<α>.json` | the inputs of the comparison |
+
+![ep_18x275](figures/ep_18x275_cross_sections.png)
+
+## Not covered
+
+- Pythia 6 (`pythiaeRHIC`), PEPSI and DJANGOH: they use their own or LHAPDF 5 style PDF interfaces
+  and are not in the comparison yet.
+- Higher orders, F_L, heavy-quark masses, target-mass corrections and QED radiation: the reference
+  is the massless leading-order quark-parton model.
+- Charged current, positrons and polarised beams.
+- `ep_5x41` is defined but was not run.
