@@ -1,0 +1,6 @@
+{
+  "name": "photoproduction",
+  "title": "Photoproduction and low Q2: Pythia6 and Pythia8",
+  "description": "pythia6-eic (ePIC early-science card) and Pythia8 (photoproduction, and DIS with the ePIC campaign settings) for Q2 from the kinematic limit to 10 GeV2: total gamma p cross section, inclusive cross section against Q2 (ALLM97 F2), HERA reduced cross sections, H1 and ZEUS charged particles in photoproduction, and the hadron background to the scattered electron at EIC energies",
+  "target": "1.0"
+}

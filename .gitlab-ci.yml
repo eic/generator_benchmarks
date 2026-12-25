@@ -104,6 +104,7 @@ common:setup:
 include:
   - local: 'benchmarks/pythia8/config.yml'
   - local: 'benchmarks/afterburner/config.yml'
+  - local: 'benchmarks/photoproduction/config.yml'
   - local: 'benchmarks/exclusive_vm/config.yml'
 
 deploy_results:
@@ -113,6 +114,7 @@ deploy_results:
   needs:
     - "collect_results:pythia8"
     - "collect_results:afterburner"
+    - "collect_results:photoproduction"
     - "collect_results:exclusive_vm"
   script:
     - snakemake $SNAKEMAKE_FLAGS --cores 1 results/metadata.json
