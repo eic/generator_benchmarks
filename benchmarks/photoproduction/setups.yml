@@ -47,7 +47,8 @@ hera_920:
   lepton: -11
   ebeam: 27.5
   pbeam: 920
-  ci: true
+  # not in the CI selection: Rivet with ZEUS_2021_I1869927 takes hours for the Pythia8 sample
+  ci: false
   samples:
     # ZEUS high-multiplicity photoproduction: N_ch >= 20 needs large W (the data have <W> = 239 GeV)
     lowq2:

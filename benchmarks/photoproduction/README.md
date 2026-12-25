@@ -42,7 +42,7 @@ through Rivet on the fly, no event files are kept.
 | setup | beams | samples (Q² [GeV²]; y) | data | CI |
 | --- | --- | --- | --- | --- |
 | `hera_820` | 27.5 GeV e⁺ on 820 GeV p | `tagged` (< 0.01; 0.3–0.7), `lowq2` (< 1; 0.001–0.95), `dis` (> 1; 0.001–0.95) | H1 charged particles, HERA σ_red, H1 and ZEUS σ(γp) | yes |
-| `hera_920` | 27.5 GeV e⁺ on 920 GeV p | `lowq2` (< 1; 0.1–0.95) | ZEUS charged particles at high multiplicity | yes |
+| `hera_920` | 27.5 GeV e⁺ on 920 GeV p | `lowq2` (< 1; 0.1–0.95) | ZEUS charged particles at high multiplicity | no |
 | `eic_9x130` | 9 GeV e⁻ on 130 GeV p | `lowq2` (< 1; 0.01–0.95), `dis` (> 1; 0.01–0.95) | – | yes |
 | `eic_9x275` | 9 GeV e⁻ on 275 GeV p | as `eic_9x130` | – | |
 | `eic_18x275` | 18 GeV e⁻ on 275 GeV p | as `eic_9x130` | – | |
@@ -186,11 +186,14 @@ snakemake --cores 4 results/photoproduction/eic_9x130/report.md
 | --- | --- | --- |
 | `PHOTOPRODUCTION_SETUPS` | `ci` | `ci`, `all`, or a list of setups |
 | `PHOTOPRODUCTION_GENERATORS` | `default` | `default`, `all`, or a list of configurations of `generators.yml` |
-| `PHOTOPRODUCTION_N_EVENTS` | 250000 | events of a sample with `events: 1` in `setups.yml` |
+| `PHOTOPRODUCTION_N_EVENTS` | 250000 | events of a sample with `events: 1` in `setups.yml` (the CI job uses 50000) |
 | `PHOTOPRODUCTION_SEED` | `BENCHMARK_RNG_SEED`, 1 | Pythia8 and Sherpa seed |
 | `PHOTOPRODUCTION_SAMPLE_TIMEOUT` | 0 | minutes after which a generator run is stopped, with the ends of its logs in the rule's log (0: no limit; the CI job uses 45) |
 
-The CI selection takes about 20 minutes on 4 cores, all setups with all configurations about 45 minutes,
+On the GitLab CI runner, in `eic_xl`, Rivet 4.1.5 needs about 6 ms per event (150 to 250 events/s), and about
+ten times that for the Pythia8 sample of `hera_920` (`ZEUS_2021_I1869927`): the CI job therefore runs 50000 events
+per sample unit, without `hera_920`. Outside the container, with the builds named under Limitations,
+`hera_820`, `hera_920` and `eic_9x130` take about 20 minutes on 4 cores, all setups with all configurations about 45 minutes,
 without Sherpa. Sherpa adds about 8 minutes per `dis` sample and, where it has photon PDFs, about 50 minutes
 for `tagged` (its resolved-photon run generates 40 events/s); each sample uses 2 cores.
 
@@ -253,6 +256,7 @@ Outputs:
   and depends on the jet cut of 2 GeV; lower cuts were not tried. Its DIS and
   photoproduction runs use the NNLO set NNPDF31 with leading-order matrix elements.
 * Tested with Pythia 8.316 built from source and Rivet 4.1.4 and Sherpa 3.0.0
-  from conda-forge, not inside `eic_xl` (Sherpa 3.0.3, without internal PDFs);
-  the GitLab CI jobs have not run yet.
+  from conda-forge. Inside `eic_xl` (Rivet 4.1.5, Sherpa without internal PDFs), in the
+  GitLab CI job, the Pythia6 and Pythia8 samples run; Sherpa generates its events but
+  writes none to the FIFO of `scripts/sherpa_hepmc.py`, so its samples fail there.
 * Nuclear beams are not covered.
