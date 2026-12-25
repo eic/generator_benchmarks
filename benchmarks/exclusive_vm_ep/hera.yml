@@ -1,0 +1,100 @@
+# HERA measurements of exclusive vector-meson production, gamma(*) p -> V p, used as reference.
+#
+# Every number was read from the text or the tables of the paper on arxiv.org (TeX source or PDF) in
+# December 2026; `where` says from which place. HEPData and journal errata were not consulted.
+# Uncertainties: stat, then syst (up/down where asymmetric); `norm` is a normalization uncertainty the
+# paper quotes separately (fraction, up/down). All cross sections are for the elastic reaction, proton
+# dissociation subtracted by the experiments, and sigma_T + sigma_L (<epsilon> = 0.98-0.99 at HERA).
+#
+#   photo.sigma   sigma(gamma p -> V p) [nb] at W [GeV]; window is the W range the generators are unfolded in:
+#                 the bin of the measurement, or W +- 10% for the value of a fit
+#   photo.delta   sigma ~ W^delta
+#   photo.b       dsigma/d|t| ~ exp(-b|t|) [GeV^-2]; t_range is the fitted |t| range [GeV^2]
+#   dis.n         sigma ~ (Q2 + M^2)^-n at fixed W
+#   dis.sigma_q2  sigma(gamma* p -> V p) [nb] against Q2 [GeV^2] at W [GeV]: rows are
+#                 [Q2, sigma, stat, syst up, syst down]
+
+rho:
+  photo:
+    sigma:
+      - {w: 55, window: [50, 60], value: 10900, stat: 200, syst: [1500, 1300],
+         ref: "ZEUS, hep-ex/9712020", where: "Table 2; |t| < 0.5 GeV2, 2 m_pi < M_pipi < M_rho + 5 Gamma"}
+      - {w: 71.7, window: [64.5, 78.9], value: 11200, stat: 100, syst: [1100, 1200],
+         ref: "ZEUS, hep-ex/9712020", where: "Sect. 7.2.3 and abstract; |t| < 0.5 GeV2"}
+    delta: {value: 0.16, stat: 0.06, syst: [0.11, 0.15], w_range: [50, 100],
+            ref: "ZEUS, hep-ex/9712020", where: "Sect. 7.2.3, fit to the four ZEUS points"}
+    b: {value: 10.9, stat: 0.3, syst: [1.0, 0.5], t_range: [0, 0.5], w: 71.7,
+        ref: "ZEUS, hep-ex/9712020", where: "Sect. 7.2.4; fit of exp(-b|t| + c t^2), c = 2.7 GeV^-4"}
+  dis:
+    n: {value: 2.37, stat: 0.02, syst: [0.06, 0.06], q2_range: [2.5, 60], w: 75,
+        ref: "H1, arXiv:0910.5831", where: "table of the fits of the Q2 dependence, elastic rho, constant n"}
+    sigma_q2:
+      w: 90
+      w_range: [40, 100]
+      norm: [0.045, 0.045]
+      ref: "ZEUS, arXiv:0708.1478"
+      where: "Table 4; full t range, 0.28 < M_pipi < 1.5 GeV; luminosity (2%) and proton dissociation (4%) not included"
+      rows:
+        - [2.4, 647.1, 8.7, 28.4, 41.7]
+        - [3.4, 396.7, 6.7, 14.6, 19.4]
+        - [4.4, 247.8, 5.8, 8.9, 12.6]
+        - [5.8, 140.3, 2.6, 3.9, 5.9]
+
+phi:
+  photo:
+    sigma:
+      - {w: 70, window: [60, 80], value: 960, stat: 190, syst: [210, 180],
+         ref: "ZEUS, hep-ex/9601009", where: "Sect. on the cross section; |t| < 0.5 GeV2"}
+    b: {value: 7.3, stat: 1.0, syst: [0.8, 0.8], t_range: [0.1, 0.5], w: 70,
+        ref: "ZEUS, hep-ex/9601009", where: "fit of the t distribution"}
+  dis:
+    n: {value: 2.40, stat: 0.07, syst: [0.07, 0.07], q2_range: [2.5, 60], w: 75,
+        ref: "H1, arXiv:0910.5831", where: "table of the fits of the Q2 dependence, elastic phi, constant n"}
+    sigma_q2:
+      w: 75
+      w_range: [35, 142]
+      norm: [0.041, 0.053]
+      ref: "ZEUS, hep-ex/0504010"
+      where: "table of sigma against Q2 at W = 75 GeV; extrapolated to the full t range; normalization +4.1/-5.3% not included"
+      rows:
+        - [2.4, 105.5, 3.4, 4.6, 6.0]
+        - [6.9, 17.9, 1.1, 1.0, 1.0]
+
+jpsi:
+  photo:
+    sigma:
+      - {w: 44.8, window: [40, 50], value: 46.0, stat: 2.4, syst: [4.0, 4.0],
+         ref: "H1, hep-ex/0510016", where: "Table 3; |t| < 1.2 GeV2"}
+      - {w: 90, window: [81, 99], value: 81, stat: 3, syst: [0, 0],
+         ref: "H1, arXiv:1304.5162", where: "Table 3: N_el of the fit N (W/90 GeV)^delta, total uncertainty"}
+    delta: {value: 0.69, stat: 0.02, syst: [0.03, 0.03], w_range: [30, 290],
+            ref: "ZEUS, hep-ex/0201043", where: "common fit of both decay channels, W > 30 GeV (H1, hep-ex/0510016: 0.75 +- 0.03 +- 0.03; H1, arXiv:1304.5162: 0.67 +- 0.03)"}
+    b: {value: 4.15, stat: 0.05, syst: [0.30, 0.18], t_range: [0, 1.2], w: 90,
+        ref: "ZEUS, hep-ex/0201043", where: "b0 of b(W) = b0 + 4 alpha' ln(W/90 GeV) (H1, arXiv:1304.5162: 4.88 +- 0.15 at <W> = 78 GeV, 4.3 +- 0.2 at 55 GeV)"}
+  dis:
+    n: {value: 2.44, stat: 0.08, syst: [0, 0], q2_range: [0.4, 54], w: 90,
+        ref: "ZEUS, hep-ex/0404008", where: "fit sigma_0 (M^2/(Q2 + M^2))^n (H1, hep-ex/0510016: 2.486 +- 0.080 +- 0.068)"}
+    sigma_q2:
+      w: 90
+      w_range: [30, 220]
+      norm: [0.05, 0.08]
+      ref: "ZEUS, hep-ex/0404008"
+      where: "Table 2; |t| < 1 GeV2; normalization +5/-8% not included"
+      rows:
+        - [2.5, 39.7, 2.9, 5.9, 2.9]
+        - [3.9, 38.7, 2.5, 3.3, 3.6]
+        - [5.9, 24.3, 1.8, 1.1, 1.0]
+        - [8.4, 15.8, 1.2, 1.5, 0.7]
+        - [12, 11.6, 1.0, 0.4, 0.6]
+        - [22, 4.0, 0.4, 0.2, 0.3]
+
+upsilon:
+  photo:
+    sigma:
+      - {w: 100, window: [60, 130], value: 0.160, stat: 0.051, syst: [0.048, 0.021],
+         ref: "ZEUS, arXiv:0903.4205", where: "table of the cross sections; assumes an Upsilon(1S) fraction of 0.73 and 25% proton dissociation"}
+    delta: {value: 1.2, stat: 0.8, syst: [0, 0], w_range: [60, 220],
+            ref: "ZEUS, arXiv:0903.4205", where: "text, from the two W bins"}
+    b: {value: 4.3, stat: 1.65, syst: [0.5, 0.6], t_range: [0, 5], w: 140,
+        ref: "ZEUS, arXiv:1111.2133", where: "abstract: 4.3 +2.0 -1.3 (stat) +0.5 -0.6 (syst); the statistical error is symmetrized here"}
+  dis: {}
