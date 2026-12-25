@@ -256,7 +256,6 @@ Outputs:
   and depends on the jet cut of 2 GeV; lower cuts were not tried. Its DIS and
   photoproduction runs use the NNLO set NNPDF31 with leading-order matrix elements.
 * Tested with Pythia 8.316 built from source and Rivet 4.1.4 and Sherpa 3.0.0
-  from conda-forge. Inside `eic_xl` (Rivet 4.1.5, Sherpa without internal PDFs), in the
-  GitLab CI job, the Pythia6 and Pythia8 samples run; Sherpa generates its events but
-  writes none to the FIFO of `scripts/sherpa_hepmc.py`, so its samples fail there.
+  from conda-forge. Inside `eic_xl` (Rivet 4.1.5, Sherpa 3.0.5 without internal PDFs) the
+  Pythia6, Pythia8 and Sherpa DIS samples run; the figures and findings are not from there.
 * Nuclear beams are not covered.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run Sherpa with a run card of cards/ and pass its HepMC3 events on, without an intermediate file.
 
-Sherpa writes HepMC3 text into a FIFO in its working directory; the events are passed to --output with
-three changes:
+Sherpa writes HepMC3 text into a FIFO in its working directory (compressed, to the name with .gz, where
+it is built with gzip); the events are passed to --output with three changes:
   * mirrored in z: Sherpa needs the lepton as beam 1 (along +z), the analyses expect the HERA and EIC
     convention (hadron beam along +z);
   * photoproduction: only the events with y = 1 - E'/E inside --y are kept (Sherpa 3.0 has no cut on the
@@ -16,6 +16,8 @@ The card gives the physics settings; beams, Q2 range, number of events, seed and
 """
 
 import argparse
+import gzip
+import io
 import json
 import os
 import re
@@ -170,7 +172,10 @@ def main():
         sys.exit("Sherpa is not on PATH")
 
     with tempfile.TemporaryDirectory(prefix="sherpa_") as workdir:
-        os.mkfifo(os.path.join(workdir, "events"))
+        # A Sherpa built with gzip writes the events compressed, to the name with .gz: a FIFO for either
+        fifos = {name: os.path.join(workdir, name) for name in ("events", "events.gz")}
+        for path in fifos.values():
+            os.mkfifo(path)
         card = run_card(args.card, args, "events")
         with open(os.path.join(workdir, "Sherpa.yaml"), "w") as card_file:
             card_file.write(card)
@@ -179,23 +184,38 @@ def main():
                 card_file.write(card)
         with open(args.log, "w") as log:
             sherpa = subprocess.Popen(["Sherpa"], cwd=workdir, stdout=log, stderr=subprocess.STDOUT)
-        # Sherpa opens the FIFO only after the integration: do not block forever if it fails before
+        # Sherpa opens its FIFO only after the integration: do not block forever if it fails before
         opened = {}
+        lock = threading.Lock()
 
-        def open_events():
-            opened["stream"] = open(os.path.join(workdir, "events"))
+        def open_events(name):
+            stream = open(fifos[name], "rb")
+            with lock:
+                if "stream" in opened:  # released below: Sherpa writes to the other one
+                    stream.close()
+                    return
+                opened["stream"] = gzip.open(stream, "rt") if name.endswith(".gz") else io.TextIOWrapper(stream)
+                opened["name"] = name
 
-        opener = threading.Thread(target=open_events, daemon=True)
-        opener.start()
-        while opener.is_alive():
-            opener.join(timeout=1)
-            if opener.is_alive() and sherpa.poll() is not None:
+        openers = [threading.Thread(target=open_events, args=(name,), daemon=True) for name in fifos]
+        for opener in openers:
+            opener.start()
+        while "stream" not in opened:
+            openers[0].join(timeout=1)
+            if "stream" not in opened and sherpa.poll() is not None:
                 # the files it left tell where the events went, if it wrote them under another name
                 files = ", ".join(
                     f"{name} ({os.lstat(os.path.join(workdir, name)).st_size} bytes)" for name in sorted(os.listdir(workdir))
                 )
                 sys.exit(f"Sherpa ended with exit code {sherpa.returncode} before writing events; see {args.log}\n"
                          f"files of its working directory: {files}")  # fmt: skip
+        # release the thread that waits on the FIFO Sherpa does not use
+        for name, path in fifos.items():
+            if name != opened["name"]:
+                try:
+                    os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+                except OSError:
+                    pass
         with opened["stream"] as stream, open(args.output, "w") as out:
             events = Filter(out, args.y if args.photoproduction else None)
             events.run(stream)
