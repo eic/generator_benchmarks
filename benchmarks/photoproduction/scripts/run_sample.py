@@ -21,9 +21,11 @@ import json
 import math
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 import yaml
 
@@ -33,6 +35,7 @@ M_PROTON = 0.93827209
 M_ELECTRON = 0.51099895e-3
 PYTHIA6_Q2_FLOOR = 1e-9  # GeV^2, as in the pythia6-eic low-Q2 cards; below the kinematic limit for y < 0.03
 PYTHIA6_Q2_OPEN = 1e5
+HEARTBEAT = 300  # s between the progress lines of a running sample
 
 
 def kinematics(setup):
@@ -134,8 +137,34 @@ def sherpa_arguments(setup, sample, events, seed):
     return arguments
 
 
-def pipe_to_rivet(command, generator_log, analyses, yoda, rivet_log, environment):
-    """Run the generator command, which writes HepMC3 to the FIFO it gets as {fifo}, and Rivet on that FIFO."""
+def tail(path, lines=40):
+    """The last lines of a log file, for the diagnostics of a failed sample."""
+    try:
+        with open(path, errors="replace") as log:
+            return "".join(log.readlines()[-lines:]).rstrip()
+    except OSError as error:
+        return f"({error})"
+
+
+def cpu_seconds(process):
+    """CPU time used by the process itself (user + system), or None where /proc does not tell."""
+    try:
+        with open(f"/proc/{process.pid}/stat") as stat:
+            fields = stat.read().rsplit(")", 1)[1].split()
+        return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def pipe_to_rivet(command, generator_log, analyses, yoda, rivet_log, environment, timeout=0, logs=()):
+    """Run the generator command, which writes HepMC3 to the FIFO it gets as {fifo}, and Rivet on that FIFO.
+
+    Every HEARTBEAT seconds a line with the CPU time of both processes and the last line of their logs goes to
+    stderr: it shows which side is busy. After timeout seconds (0: no limit) both are stopped. A sample that
+    fails prints the ends of its logs (generator_log, rivet_log and logs) to stderr.
+    """
+    all_logs = [generator_log, *logs, rivet_log]
+    failure = None
     with tempfile.TemporaryDirectory(prefix="photoproduction_") as workdir:
         fifo = os.path.join(workdir, "events.hepmc")
         os.mkfifo(fifo)
@@ -145,12 +174,15 @@ def pipe_to_rivet(command, generator_log, analyses, yoda, rivet_log, environment
             rivet_command += ["-a", analysis]
         rivet_command.append(fifo)
         with open(generator_log, "w") as log, open(rivet_log, "w") as rivet_output:
-            generator = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+            start = time.monotonic()
+            generator = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             rivet = subprocess.Popen(rivet_command, stdout=rivet_output, stderr=subprocess.STDOUT, env=environment)
+            processes = (("generator", generator), ("rivet", rivet))
+            next_heartbeat = HEARTBEAT
             # If one side dies before opening the FIFO the other blocks forever: stop both then
             status = {}
             while len(status) < 2:
-                for name, process in (("generator", generator), ("rivet", rivet)):
+                for name, process in processes:
                     if name in status:
                         continue
                     try:
@@ -161,8 +193,30 @@ def pipe_to_rivet(command, generator_log, analyses, yoda, rivet_log, environment
                         for other in (generator, rivet):
                             if other.poll() is None:
                                 other.kill()
-    if status["generator"] != 0 or status["rivet"] != 0:
-        sys.exit(f"{yoda}: generator exit code {status['generator']}, rivet exit code {status['rivet']}; see the logs")
+                elapsed = time.monotonic() - start
+                if elapsed >= next_heartbeat or (timeout and elapsed >= timeout and len(status) < 2):
+                    next_heartbeat += HEARTBEAT
+                    print(f"{yoda}: {elapsed / 60:.1f} min", file=sys.stderr)
+                    for (name, process), path in zip(processes, (generator_log, rivet_log)):
+                        state = f"exit code {status[name]}" if name in status else "running"
+                        cpu = cpu_seconds(process)
+                        cpu = "" if cpu is None else f", {cpu:.0f} s CPU"
+                        last = tail(path, 1).splitlines()[-1:] or [""]
+                        print(f"  {name}: {state}{cpu}; last line of {path}: {last[0][:200]}", file=sys.stderr)
+                    sys.stderr.flush()
+                if timeout and elapsed >= timeout and len(status) < 2:
+                    failure = f"stopped after {timeout / 60:.0f} min (--timeout)"
+                    for name, process in processes:
+                        if process.poll() is None:
+                            # the generator can be a converter script with the generator as its child: stop both
+                            os.killpg(process.pid, signal.SIGKILL) if process is generator else process.kill()
+                        status[name] = process.wait()
+    if failure is None and (status["generator"] != 0 or status["rivet"] != 0):
+        failure = "failed"
+    if failure:
+        for path in all_logs:
+            print(f"----- end of {path} -----\n{tail(path)}", file=sys.stderr)
+        sys.exit(f"{yoda}: {failure}: generator exit code {status['generator']}, rivet exit code {status['rivet']}")
 
 
 def run_sherpa(args, configuration, setup, sample, analyses, environment, scripts):
@@ -179,7 +233,8 @@ def run_sherpa(args, configuration, setup, sample, analyses, environment, script
             "--log", part + ".log", "--summary", part + ".json", "--save-card", part + ".yaml", "--output", "{fifo}",
             *sherpa_arguments(setup, sample, events, args.seed),
         ]  # fmt: skip
-        pipe_to_rivet(command, part + ".convert.log", analyses, part + ".yoda", part + ".rivet.log", environment)
+        pipe_to_rivet(command, part + ".convert.log", analyses, part + ".yoda", part + ".rivet.log", environment,
+                      timeout=args.timeout, logs=[part + ".log"])
         with open(part + ".json") as summary_file:
             runs[name] = json.load(summary_file)
     parts = [f"{args.out}.{name}.yoda" for name in runs]
@@ -217,7 +272,9 @@ def main():
     parser.add_argument("--bin", required=True, help="directory of pythia8_hepmc")
     parser.add_argument("--rivet-path", required=True, help="directory of the MC_EIC_LOWQ2 plugin")
     parser.add_argument("--out", required=True, help="output prefix")
+    parser.add_argument("--timeout", type=float, default=0, help="minutes after which a generator run is stopped (0: no limit)")
     args = parser.parse_args()
+    args.timeout *= 60
 
     with open(args.setups) as setups_file:
         setup = yaml.safe_load(setups_file)[args.setup]
@@ -252,7 +309,8 @@ def main():
         with open(steering, "w") as steering_file:
             steering_file.write(pythia8_steering(configuration, setup, sample, args.cards, args.events, args.seed))
         command = [os.path.join(args.bin, "pythia8_hepmc"), steering, "{fifo}", args.out + ".json"]
-        pipe_to_rivet(command, args.out + ".log", analyses, args.out + ".yoda", args.out + ".rivet.log", environment)
+        pipe_to_rivet(command, args.out + ".log", analyses, args.out + ".yoda", args.out + ".rivet.log", environment,
+                      timeout=args.timeout)
     else:
         pythia6 = shutil.which("pythia6-eic")
         if pythia6 is None:
@@ -265,7 +323,8 @@ def main():
             "--save-card", args.out + ".card",
             *pythia6_arguments(configuration, setup, sample, args.events),
         ]  # fmt: skip
-        pipe_to_rivet(command, args.out + ".convert.log", analyses, args.out + ".yoda", args.out + ".rivet.log", environment)
+        pipe_to_rivet(command, args.out + ".convert.log", analyses, args.out + ".yoda", args.out + ".rivet.log", environment,
+                      timeout=args.timeout, logs=[args.out + ".log"])
 
     with open(args.out + ".json") as summary_file:
         summary = json.load(summary_file)

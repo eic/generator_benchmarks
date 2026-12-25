@@ -188,6 +188,7 @@ snakemake --cores 4 results/photoproduction/eic_9x130/report.md
 | `PHOTOPRODUCTION_GENERATORS` | `default` | `default`, `all`, or a list of configurations of `generators.yml` |
 | `PHOTOPRODUCTION_N_EVENTS` | 250000 | events of a sample with `events: 1` in `setups.yml` |
 | `PHOTOPRODUCTION_SEED` | `BENCHMARK_RNG_SEED`, 1 | Pythia8 and Sherpa seed |
+| `PHOTOPRODUCTION_SAMPLE_TIMEOUT` | 0 | minutes after which a generator run is stopped, with the ends of its logs in the rule's log (0: no limit; the CI job uses 45) |
 
 The CI selection takes about 20 minutes on 4 cores, all setups with all configurations about 45 minutes,
 without Sherpa. Sherpa adds about 8 minutes per `dis` sample and, where it has photon PDFs, about 50 minutes

@@ -2,8 +2,10 @@ bench:photoproduction:
   extends: .det_benchmark
   stage: benchmarks
   timeout: 3 hours
+  # A generator run that takes more than 45 minutes is stopped, and the ends of its logs are in the job log
+  # (--show-failed-logs); the other samples still run (--keep-going)
   script:
-    - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} photoproduction
+    - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} --keep-going --show-failed-logs photoproduction --config PHOTOPRODUCTION_SAMPLE_TIMEOUT=45
 
 collect_results:photoproduction:
   extends: .det_benchmark

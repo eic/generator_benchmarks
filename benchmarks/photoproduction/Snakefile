@@ -33,6 +33,8 @@ with open(f"{PHOTOPRODUCTION_DIR}/generators.yml") as generators_file:
 PHOTOPRODUCTION_N_EVENTS = int(config.get("PHOTOPRODUCTION_N_EVENTS", 250000))
 # Pythia8 and Sherpa seed; pythia6-eic seeds itself from /dev/urandom (the seed is in the report)
 PHOTOPRODUCTION_SEED = int(config.get("PHOTOPRODUCTION_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+# Minutes after which a generator run is stopped, with the ends of its logs in the rule's log (0: no limit)
+PHOTOPRODUCTION_SAMPLE_TIMEOUT = float(config.get("PHOTOPRODUCTION_SAMPLE_TIMEOUT", 0))
 PHOTOPRODUCTION_BIN = "sim_output/photoproduction/bin"
 
 # The wildcards of this benchmark (BEAMS: a setup of setups.yml, RANGE: one of its samples)
@@ -152,6 +154,7 @@ rule photoproduction_sample:
     shell: """
 python3 {input.script} --setups {input.setups} --generators {input.generators} \
   --setup {wildcards.BEAMS} --sample {wildcards.RANGE} --generator {wildcards.GENERATOR} --events {params.events} --seed {params.seed} \
+  --timeout {PHOTOPRODUCTION_SAMPLE_TIMEOUT} \
   --cards {PHOTOPRODUCTION_DIR}/cards --bin {PHOTOPRODUCTION_BIN} --rivet-path sim_output/photoproduction/rivet \
   --out sim_output/photoproduction/{wildcards.BEAMS}/{wildcards.GENERATOR}_{wildcards.RANGE} > {log} 2>&1
 """
