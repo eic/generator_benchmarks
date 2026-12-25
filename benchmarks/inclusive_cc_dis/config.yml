@@ -3,6 +3,11 @@ bench:inclusive_cc_dis:
   stage: benchmarks
   timeout: 1 hour
   script:
+    # This job runs rules of benchmarks/inclusive_dis (PDF sets, Pythia 8 driver) at the same time as
+    # bench:inclusive_dis, and sim_output is one directory per pipeline: give this job its own, so
+    # that the two do not write the same files
+    - rm sim_output
+    - LOCAL_DATA_PATH="${LOCAL_DATA_PATH}/inclusive_cc_dis" bin/mkdir_local_data_link sim_output
     - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} inclusive_cc_dis
 
 collect_results:inclusive_cc_dis:
