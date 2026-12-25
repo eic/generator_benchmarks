@@ -11,8 +11,9 @@ This is a separate benchmark from [`exclusive_vm`](../exclusive_vm) (e+A,
 Sartre against eSTARlight): nothing in that directory is changed, so its setups,
 results and checks stay as they are. It reuses that benchmark's reference
 calculation of eSTARlight (`estarlight_model.py`, by import), its `check.py`,
-and its rules for `sartreMain` and the Sartre tables (through the files they
-produce).
+and its rules for `sartreMain` and the Sartre tables (`use rule … as …` with
+this benchmark's own output files: the CI jobs of the two benchmarks share
+`sim_output/` and must not write the same files).
 
 ```
 setups.yml ─┬─ e_starlight (container) ────────────── estarlight ─────────┐

@@ -5,8 +5,8 @@
 # with H1 and ZEUS measurements (hera.yml).
 #
 # eSTARlight, Sartre and lAger come with the container (eic_xl). Sartre's sartreMain and its amplitude
-# tables are those of benchmarks/exclusive_vm (rules exclusive_vm_sartre_main and
-# exclusive_vm_sartre_install_tables, same files). A container whose lAger does not start (3.7.0
+# tables come from the rules of benchmarks/exclusive_vm, inherited with this benchmark's own
+# output files. A container whose lAger does not start (3.7.0
 # without the fixes of eic-spack#1167 and #1168) gives lAger samples marked unavailable and checks with
 # result "error"; --config EXCLUSIVE_VM_EP_LAGER=build compiles the fixed lAger instead.
 #
@@ -127,11 +127,41 @@ cp {log} {output.log}
 """
 
 
+# Sartre: the rules of benchmarks/exclusive_vm with this benchmark's own files. The two benchmarks run as
+# separate CI jobs that share sim_output/ (bin/mkdir_local_data_link), so they must not write the same
+# sartreMain and tables.
+EXCLUSIVE_VM_EP_SARTRE_DIR = "sim_output/exclusive_vm_ep/sartre"
+
+
+use rule exclusive_vm_sartre_main as exclusive_vm_ep_sartre_main with:
+    output:
+        f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/bin/sartreMain",
+    log:
+        "logs/exclusive_vm_ep/sartre_main.log",
+    params:
+        build=f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/build-examples",
+        sartre=EXCLUSIVE_VM_EP_SARTRE_DIR,
+
+
+use rule exclusive_vm_sartre_fetch_tables as exclusive_vm_ep_sartre_fetch_tables with:
+    output:
+        "sim_output/exclusive_vm_ep/sartre_tables/{TABLESET}.tar.gz",
+
+
+use rule exclusive_vm_sartre_install_tables as exclusive_vm_ep_sartre_install_tables with:
+    input:
+        tarball="sim_output/exclusive_vm_ep/sartre_tables/{TABLESET}.tar.gz",
+    output:
+        touch(f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables/{{TABLESET}}.installed"),
+    params:
+        tables=f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables",
+
+
 rule exclusive_vm_ep_sartre:
     """Sartre e+p with sartreMain and the proton tables of benchmarks/exclusive_vm."""
     input:
-        main=f"{EXCLUSIVE_VM_SARTRE}/bin/sartreMain",
-        tables=lambda w: (f"{EXCLUSIVE_VM_SARTRE}/tables/ep-{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['model']}-"
+        main=f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/bin/sartreMain",
+        tables=lambda w: (f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables/ep-{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['model']}-"
                           f"{EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]['meson']}-{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['parameter_set']}.installed"),
     output:
         root="sim_output/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}/sartre.root",
@@ -140,7 +170,7 @@ rule exclusive_vm_ep_sartre:
     log:
         "logs/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}.log",
     params:
-        sartre=EXCLUSIVE_VM_SARTRE,
+        sartre=EXCLUSIVE_VM_EP_SARTRE_DIR,
         ebeam=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["ebeam"],
         hbeam=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["hbeam"],
         model=lambda w: EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]["model"],
