@@ -27,7 +27,7 @@ setups.yml ─┬─ Pythia 8  (pythia8/dis.cc) ─────────┐
 | --- | --- | --- | --- |
 | `pythia8` | `WeakBosonExchange:ff2ff(t:gmZ)`, shower as in Pythia's DIS examples (`dipoleRecoil`) | α(0) | `factorScale2 = 6`, `mHatMin = 1`, `pTHatMinDiverge = 0.5`, `alphaEMorder = 0` (finding 1) |
 | `sherpa` | `11 93 -> 11 93`, Amegic, default (METS) scale | α(0) (`EW_SCHEME: alpha0`) | no QED radiation (`YFS`, `ME_QED`), no multiple interactions (finding 3) |
-| `herwig` | `MEDISNC`, angular-ordered shower | running | no upper Q² limit (finding 4) |
+| `herwig` | `MEDISNC`, angular-ordered shower | running | no upper Q² limit, no parton distribution for the electron (finding 4) |
 
 All use one LHAPDF set for the proton (`pdf` of the setup), no QED radiation from the lepton, and
 start at 0.9 times the lower Q² edge of the fiducial range. `scripts/pdfsets.sh` collects the sets:
@@ -66,12 +66,12 @@ NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ep_10x100` | Pythia 8 | 40.77 ± 0.14 | 41.13 | 0.991 ± 0.003 | −1.8 % | 10.1 % | 0.4 % |
 | | Sherpa | 41.27 ± 0.14 | 41.13 | 1.004 ± 0.004 | −3.2 % (lowest x) | 4.1 % | 3.6 % |
-| | Herwig 7 | 43.93 ± 0.15 | 43.55 | 1.009 ± 0.004 | −15.9 % (highest x) | 20.8 % | 14.5 % |
+| | Herwig 7 | 43.85 ± 0.15 | 43.55 | 1.007 ± 0.003 | −3.6 % (highest x) | 3.9 % | 2.9 % |
 | `ep_18x275` | Pythia 8 | 63.96 ± 0.24 | 64.18 | 0.997 ± 0.004 | −1.2 % | 16.9 % | 0.5 % |
 | | Sherpa | 64.40 ± 0.24 | 64.18 | 1.003 ± 0.004 | −11.4 % (y > 0.45) | 5.7 % | 4.1 % |
-| | Herwig 7 | 71.18 ± 0.26 | 68.05 | 1.046 ± 0.004 | +11.0 % (y > 0.45) | 23.7 % | 15.7 % |
+| | Herwig 7 | 69.08 ± 0.25 | 68.05 | 1.015 ± 0.004 | +4.3 % | 4.1 % | 2.2 % |
 
-19 of 32 checks pass; the benchmark result is **fail** by design until the items below are resolved.
+24 of 32 checks pass; the benchmark result is **fail** by design until the items below are resolved.
 
 1. **Pythia 8 defaults do not give the leading-order DIS cross section.** At 10×100 GeV, with only
    the process and Q² > 9 GeV² set, the fiducial cross section is 0.938 ± 0.005 of the reference,
@@ -92,16 +92,19 @@ NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
    Two technical points: Comix does not return from colour sampling for this 2 → 2 process (Amegic
    is used), and a scale `VAR{Abs2(p[2]-p[0])}` is negative, which leaves the integration without
    points.
-4. **Herwig 7: the electron's x and Q² are not those of the hard process in 15–24 % of the events**,
-   and the cross section against x and y is off by up to 16 %: too low at high x and at low y, too
-   high at high y. The integrated cross section agrees with the running-α reference at 10×100 GeV
-   (1.009) and is 4.6 % high at 18×275 GeV. Herwig's default cut `NeutralCurrentCut:MaxQ2` removes
+4. **Herwig 7: `snippets/EPCollider.in` leaves a parton distribution on the electron**
+   (`LeptonLeptonPDF`). With it the electron's x
+   and Q² are not those of the hard process in 21–24 % and 15–16 % of the events, the cross section
+   against x and y is off by up to 16 %, and the integrated cross section is 4.6 % high at
+   18×275 GeV (numbers of the previous run of this benchmark). The benchmark sets `e-:PDF` to `NoPDF`: the cross section then agrees within 1.5 %
+   and within 5 % in all groups of bins, and the shifted parts fall to 4 % (x) and 2–3 % (Q²), the
+   latter still above the 1 % of the check. Herwig's default cut `NeutralCurrentCut:MaxQ2` removes
    everything above 100 GeV²; the benchmark lifts it.
 5. **α**: Pythia 8 and Sherpa are run with α(0); Herwig's α runs, which raises the cross section by
    5.9 % (10×100) and 6.0 % (18×275) in the reference.
 6. **Four-momentum** is conserved in every event of the three generators.
 
-Not established: which step moves the electron in Herwig and Sherpa. Both were tried without their
+Not established: which step moves the electron in the remaining 2–4 % of Herwig's and Sherpa's events. Both were tried without their
 shower; Herwig 7.3.0 then stops on an assertion (`ThreeVector::unit`) and Sherpa 3.0.5 on colour
 checks, so the attribution to the shower is a hypothesis. The remaining 0.9 % (2.5 standard errors)
 of Pythia 8 at 10×100 GeV is not explained either; bottom quarks contribute 0.1 % and charm 9 % of
