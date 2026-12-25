@@ -36,3 +36,12 @@ ep_5x41:
   y: [0.01, 0.95]
   w2: 10
   pdf: NNPDF31_nnlo_as_0118_mc
+
+# HERA 1994 (H1, e- p), for comparisons with data (benchmarks/charm_dis)
+ep_27.6x820:
+  ebeam: 27.6
+  hbeam: 820
+  q2: [10, 100]
+  y: [0.01, 0.7]
+  w2: 10
+  pdf: NNPDF31_nnlo_as_0118_mc
