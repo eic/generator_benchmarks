@@ -1,0 +1,414 @@
+# Charm in neutral-current DIS benchmark: e- p -> e- c cbar X in Pythia 8, Herwig 7, Sherpa and Pythia 6 against
+# two leading-order reference calculations (scripts/charm_reference.py): boson-gluon fusion with a
+# massive charm quark, and charm from the proton's charm distribution.
+#
+# For every setup of setups.yml the samples are
+#   pythia8, sherpa, herwig   the samples of the inclusive benchmark (benchmarks/inclusive_dis: its rules
+#                             and cards, unchanged): e q -> e q with a variable-flavour PDF set
+#   sherpa_bgf                Sherpa, e g -> e c cbar with a massive charm quark and a three-flavour set
+#   pythia6                   Pythia 6 (pythiaeRHIC) with the steering file of the ePIC campaign: e q -> e q,
+#                             gamma* g -> q qbar, gamma* q -> q g and the resolved-photon processes
+# Each goes through the Rivet analysis MC_EIC_CHARM_DIS (rivet/), which uses the scattered electron and
+# the fiducial range of the inclusive benchmark and tags events with an open-charm hadron; compare.py
+# reads only its YODA files and the references.
+#
+#   snakemake --cores 4 charm_dis                                    CI selection
+#   snakemake --cores 8 charm_dis --config CHARM_DIS_SETUPS=all
+#   snakemake --cores 4 results/charm_dis/ep_10x100/report.md        one setup
+#
+# See README.md for the options and the outputs. Included after benchmarks/inclusive_dis/Snakefile.
+
+CHARM_DIS_DIR = "benchmarks/charm_dis"
+with open(f"{CHARM_DIS_DIR}/setups.yml") as setups_file:
+    CHARM_DIS_SETUPS = yaml.safe_load(setups_file)
+
+# events of the boson-gluon-fusion sample (every one has charm); the inclusive samples and Pythia 6
+# have INCLUSIVE_DIS_N_EVENTS
+CHARM_DIS_N_EVENTS = int(config.get("CHARM_DIS_N_EVENTS", 20000))
+CHARM_DIS_SEED = int(config.get("CHARM_DIS_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+CHARM_DIS_RIVET = "sim_output/charm_dis/rivet"
+# sample: (alpha of its matrix element, reference it should reproduce; mixed: neither alone)
+CHARM_DIS_SAMPLES = {
+    "pythia8": ("fixed", "zm"),
+    "sherpa": ("fixed", "zm"),
+    "herwig": ("running", "zm"),
+    "sherpa_bgf": ("fixed", "bgf"),
+    "pythia6": ("running", "mixed"),
+}
+# steering file of the ePIC campaign in the container, relative to pythiaeRHIC's prefix; the beam
+# energies, the Q2 range, the number of events and the PDF set are replaced
+CHARM_DIS_PYTHIA6_STEERING = "share/pythia6-eic/STEER-FILES-Campaign-1.0.0/steeringFile_10x100_q2_0.000000001_1.0_run1.txt"
+CHARM_DIS_INCLUSIVE = [sample for sample in CHARM_DIS_SAMPLES if sample in INCLUSIVE_DIS_GENERATORS]
+# mu^2 = Q^2 + this * mc^2 in the reference and in Sherpa's integration at the reference's scale
+CHARM_DIS_SCALE_FACTOR = 4
+
+
+def charm_dis_selection():
+    selection = str(config.get("CHARM_DIS_SETUPS", "ci"))
+    if selection == "ci":
+        return [setup for setup, options in CHARM_DIS_SETUPS.items() if options.get("ci")]
+    if selection == "all":
+        return list(CHARM_DIS_SETUPS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in CHARM_DIS_SETUPS]
+    if unknown:
+        raise ValueError(f"CHARM_DIS_SETUPS: unknown setups {unknown}; see {CHARM_DIS_DIR}/setups.yml")
+    return names
+
+
+def charm_dis_setup(wildcards):
+    """The setup with the beams, fiducial range and PDF set of its inclusive setup."""
+    setup = dict(CHARM_DIS_SETUPS[wildcards.CHARM_SETUP])
+    return {**INCLUSIVE_DIS_SETUPS[setup["inclusive"]], **setup}
+
+
+def charm_dis_q2min(wildcards):
+    return INCLUSIVE_DIS_Q2_MARGIN * charm_dis_setup(wildcards)["q2"][0]
+
+
+def charm_dis_sample_dir(wildcards):
+    if wildcards.CHARM_SAMPLE in CHARM_DIS_INCLUSIVE:
+        return f"sim_output/inclusive_dis/{CHARM_DIS_SETUPS[wildcards.CHARM_SETUP]['inclusive']}/{wildcards.CHARM_SAMPLE}"
+    return f"sim_output/charm_dis/{wildcards.CHARM_SETUP}/{wildcards.CHARM_SAMPLE}"
+
+
+wildcard_constraints:
+    CHARM_SETUP="|".join(re.escape(k) for k in CHARM_DIS_SETUPS),
+    CHARM_SAMPLE="|".join(CHARM_DIS_SAMPLES),
+    CHARM_ALPHA="fixed|running",
+
+
+rule charm_dis_pdfsets:
+    """The three-flavour sets, next to the sets of the inclusive benchmark."""
+    input:
+        script=f"{INCLUSIVE_DIS_DIR}/scripts/pdfsets.sh",
+        inclusive=f"{INCLUSIVE_DIS_PDFSETS}/sets.txt",
+    output:
+        done="sim_output/charm_dis/pdfsets.txt",
+    params:
+        dir=INCLUSIVE_DIS_PDFSETS,
+        sets=" ".join(sorted({s["pdf_ffns"] for s in CHARM_DIS_SETUPS.values()})),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+bash {input.script} {params.dir} {params.sets} > {output.done}.tmp
+mv {output.done}.tmp {output.done}
+"""
+
+
+rule charm_dis_sherpa_bgf:
+    """Sherpa: e- g -> e- c cbar at leading order with a massive charm quark (Amegic), a three-flavour
+    PDF set, alpha(0), no QED radiation, no multiple interactions, shower and hadronisation. The events
+    have Sherpa's default scale: with a scale given as VAR{{...}} Sherpa 3.0.5 integrates but does not
+    get past its first event (README.md). The process is therefore also integrated, without events,
+    at the scale of the reference, mu^2 = Q^2 + 4 mc^2; that cross section goes into sample.json as
+    cross_section_reference_scale_nb."""
+    input:
+        pdfsets="sim_output/charm_dis/pdfsets.txt",
+    output:
+        hepmc=temp("sim_output/charm_dis/{CHARM_SETUP}/sherpa_bgf/events.hepmc"),
+        info="sim_output/charm_dis/{CHARM_SETUP}/sherpa_bgf/sample.json",
+        card="sim_output/charm_dis/{CHARM_SETUP}/sherpa_bgf/Sherpa.yaml",
+        reference_card="sim_output/charm_dis/{CHARM_SETUP}/sherpa_bgf/reference_scale/Sherpa.yaml",
+    log:
+        "logs/charm_dis/{CHARM_SETUP}/sherpa_bgf.log",
+    params:
+        dir="sim_output/charm_dis/{CHARM_SETUP}/sherpa_bgf",
+        setup=charm_dis_setup,
+        q2min=charm_dis_q2min,
+        scale_mass2=lambda w: CHARM_DIS_SCALE_FACTOR * charm_dis_setup(w)["mc"] ** 2,
+        pdfsets=INCLUSIVE_DIS_PDFSETS,
+        nevents=CHARM_DIS_N_EVENTS,
+        seed=CHARM_DIS_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
+log=$PWD/{log}
+cat > {output.card} <<EOF
+BEAMS: [11, 2212]
+BEAM_ENERGIES: [{params.setup[ebeam]}, {params.setup[hbeam]}]
+PDF_LIBRARY: LHAPDFSherpa
+PDF_SET: [None, {params.setup[pdf_ffns]}]
+MPI_PDF_SET: [None, {params.setup[pdf_ffns]}]
+BBR_PDF_SET: [None, {params.setup[pdf_ffns]}]
+MI_HANDLER: None
+ME_GENERATORS: [Amegic]
+EW_SCHEME: alpha0
+YFS: {{MODE: None}}
+ME_QED: {{ENABLED: false}}
+PARTICLE_DATA:
+  4: {{Massive: true, Mass: {params.setup[mc]}}}
+PROCESSES:
+- 11 21 -> 11 4 -4:
+    Order: {{QCD: 1, EW: 2}}
+SELECTORS:
+- [Q2, 11, 11, {params.q2min}, 1e12]
+RANDOM_SEED: {params.seed}
+EOF
+# the same process at the scale of the reference, integration only (p[0] and p[2] are the electrons)
+{{
+  cat {output.card}
+  echo "SCALES: VAR{{{params.scale_mass2}-Abs2(p[0]-p[2])}}"
+  echo "EVENTS: 0"
+}} > {output.reference_card}
+cat >> {output.card} <<EOF
+EVENTS: {params.nevents}
+EVENT_OUTPUT: HepMC3_GenEvent[events]
+EOF
+cd {params.dir}
+rm -rf Process Results.zip events events.gz reference_scale/Process reference_scale/Results.zip
+Sherpa > $log 2>&1 || true
+if [ -x makelibs ]; then ./makelibs >> $log 2>&1; fi
+Sherpa >> $log 2>&1
+if [ -f events.gz ]; then gunzip -f events.gz; fi
+mv events events.hepmc
+# Amegic's compiled process serves both runs
+cp -r Process reference_scale/
+(cd reference_scale && Sherpa) > $log.reference_scale 2>&1
+python3 - "$log" "$log.reference_scale" {params.nevents} > sample.json <<'EOF'
+import json, re, sys
+
+
+def cross_section(path):
+    text = re.sub(r"\\x1b\\[[0-9;]*m", "", open(path, errors="replace").read())
+    value, error = re.findall(r"2_3__e-__G__e-__c__cb : ([0-9.eE+-]+) pb \\+- \\( ([0-9.eE+-]+) pb", text)[-1]
+    version = re.search(r"SHERPA\\s+v?([0-9.]+)", text) or re.search(r"Sherpa version ([0-9.]+)", text)
+    return float(value) / 1000, float(error) / 1000, version.group(1) if version else "unknown"
+
+
+value, error, version = cross_section(sys.argv[1])
+reference_value, reference_error, _ = cross_section(sys.argv[2])
+print(json.dumps({{"generator": "sherpa", "version": version, "cross_section_nb": value, "cross_section_error_nb": error,
+                  "cross_section_reference_scale_nb": reference_value,
+                  "cross_section_reference_scale_error_nb": reference_error, "events": int(sys.argv[3])}}, indent=1))
+EOF
+"""
+
+
+rule charm_dis_pythia6:
+    """Pythia 6 (pythiaeRHIC) with the steering file of the ePIC campaign (MSEL = 2, MSTP(14) = 30: the
+    mix of e q -> e q, gamma* g -> q qbar and gamma* q -> q g with massive quarks, and the
+    resolved-photon processes), from the setup's lower Q2 limit, with the setup's PDF set through
+    LHAPDF in place of the file's CTEQ5L. eic-smear converts the text output to HepMC3; decayed
+    particles keep Pythia 6's status code 11 there, which is set to 2 for Rivet. pythiaeRHIC takes its
+    seed from the system: the sample is not reproducible."""
+    input:
+        pdfsets=f"{INCLUSIVE_DIS_PDFSETS}/sets.txt",
+    output:
+        hepmc=temp("sim_output/charm_dis/{CHARM_SETUP}/pythia6/events.hepmc"),
+        info="sim_output/charm_dis/{CHARM_SETUP}/pythia6/sample.json",
+        card="sim_output/charm_dis/{CHARM_SETUP}/pythia6/steering.txt",
+    log:
+        "logs/charm_dis/{CHARM_SETUP}/pythia6.log",
+    params:
+        dir="sim_output/charm_dis/{CHARM_SETUP}/pythia6",
+        setup=charm_dis_setup,
+        q2min=charm_dis_q2min,
+        steering=CHARM_DIS_PYTHIA6_STEERING,
+        pdfsets=INCLUSIVE_DIS_PDFSETS,
+        nevents=INCLUSIVE_DIS_N_EVENTS,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
+log=$PWD/{log}
+prefix=$(dirname "$(command -v pythiaeRHIC)")/..
+lhapdf_id=$(python3 -c "import lhapdf; lhapdf.setVerbosity(0); print(lhapdf.mkPDF('{params.setup[pdf]}', 0).lhapdfID)" | tail -n 1)
+# lines 1, 3, 4, 7: output file; proton, electron energy; events; Q2 range
+sed -e "1s/.*/events.txt/" -e "3s/.*/{params.setup[hbeam]}, {params.setup[ebeam]}/" -e "4s/.*/{params.nevents},1/" \\
+    -e "7s/.*/{params.q2min},1000000.0/" -e "s/^CKIN(65)=.*/CKIN(65)={params.q2min}/" \\
+    -e "s/^MSTP(51)=.*/MSTP(51)=$lhapdf_id/" -e "s/^MSTP(52)=.*/MSTP(52)=2/" $prefix/{params.steering} > {output.card}
+cd {params.dir}
+rm -f events.txt events.root events.hepmc
+pythiaeRHIC < steering.txt > $log 2>&1
+cat > convert.C <<'EOF'
+#include <eicsmear/functions.h>
+void convert() {{
+  gSystem->Load("libeicsmear");
+  BuildTree("events.txt", ".");
+  TreeToHepMC("events.root", ".", -1, 0);
+}}
+EOF
+root -l -b -q convert.C >> $log 2>&1
+rm -f events.txt events.root
+awk '/^P /{{ if ($NF == 11) $NF = 2 }} {{ print }}' events.hepmc > events.tmp && mv events.tmp events.hepmc
+python3 - "$log" {params.nevents} > sample.json <<'EOF'
+import json, re, sys
+text = open(sys.argv[1], errors="replace").read()
+microbarn = float(re.findall(r"Pythia total cross section normalisation:\\s*([0-9.eE+-]+)\\s*microbarn", text)[-1])
+print(json.dumps({{"generator": "pythia6", "version": "pythiaeRHIC", "cross_section_nb": microbarn * 1000,
+                  "cross_section_error_nb": 0.0, "events": int(sys.argv[2])}}, indent=1))
+EOF
+"""
+
+
+rule charm_dis_rivet_build:
+    input:
+        source=f"{CHARM_DIS_DIR}/rivet/MC_EIC_CHARM_DIS.cc",
+        info=f"{CHARM_DIS_DIR}/rivet/MC_EIC_CHARM_DIS.info",
+        plot=f"{CHARM_DIS_DIR}/rivet/MC_EIC_CHARM_DIS.plot",
+    output:
+        plugin=f"{CHARM_DIS_RIVET}/RivetMC_EIC_CHARM_DIS.so",
+        info=f"{CHARM_DIS_RIVET}/MC_EIC_CHARM_DIS.info",
+        plot=f"{CHARM_DIS_RIVET}/MC_EIC_CHARM_DIS.plot",
+    log:
+        "logs/charm_dis/rivet_build.log",
+    params:
+        dir=CHARM_DIS_RIVET,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cp {input.source} {input.info} {input.plot} {params.dir}/
+(cd {params.dir} && rivet-build RivetMC_EIC_CHARM_DIS.so MC_EIC_CHARM_DIS.cc) > {log} 2>&1
+"""
+
+
+rule charm_dis_rivet:
+    """A sample through the Rivet analysis in the setup's fiducial range, normalised to the cross
+    section the generator integrated. The inclusive samples are those of the inclusive benchmark."""
+    input:
+        hepmc=lambda w: f"{charm_dis_sample_dir(w)}/events.hepmc",
+        info=lambda w: f"{charm_dis_sample_dir(w)}/sample.json",
+        plugin=f"{CHARM_DIS_RIVET}/RivetMC_EIC_CHARM_DIS.so",
+    output:
+        yoda="results/charm_dis/{CHARM_SETUP}/{CHARM_SAMPLE}.yoda",
+        info="results/charm_dis/{CHARM_SETUP}/{CHARM_SAMPLE}.json",
+    log:
+        "logs/charm_dis/{CHARM_SETUP}/rivet_{CHARM_SAMPLE}.log",
+    params:
+        rivet=CHARM_DIS_RIVET,
+        setup=charm_dis_setup,
+        data=lambda w: " ".join(f"--analysis {a}" for a in charm_dis_setup(w).get("data", [])),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+picobarn=$(python3 -c "import json; print(1000 * json.load(open('{input.info}'))['cross_section_nb'])")
+RIVET_ANALYSIS_PATH=$PWD/{params.rivet} rivet \
+  --analysis MC_EIC_CHARM_DIS:Q2MIN={params.setup[q2][0]}:Q2MAX={params.setup[q2][1]}:YMIN={params.setup[y][0]}:YMAX={params.setup[y][1]}:W2MIN={params.setup[w2]} {params.data} \
+  --cross-section $picobarn -o {output.yoda} {input.hepmc} > {log} 2>&1
+cp {input.info} {output.info}
+"""
+
+
+rule charm_dis_reference:
+    """The reference cross sections in the fiducial range and in the bins of the Rivet analysis."""
+    input:
+        script=f"{CHARM_DIS_DIR}/scripts/charm_reference.py",
+        inclusive=f"{INCLUSIVE_DIS_DIR}/scripts/dis_reference.py",
+        binning=f"{INCLUSIVE_DIS_DIR}/rivet/binning.json",
+        pdfsets="sim_output/charm_dis/pdfsets.txt",
+    output:
+        "results/charm_dis/{CHARM_SETUP}/reference_{CHARM_ALPHA}.json",
+    log:
+        "logs/charm_dis/{CHARM_SETUP}/reference_{CHARM_ALPHA}.log",
+    params:
+        setup=charm_dis_setup,
+        q2min=charm_dis_q2min,
+        pdfsets=INCLUSIVE_DIS_PDFSETS,
+        scale_factor=CHARM_DIS_SCALE_FACTOR,
+        points=int(config.get("CHARM_DIS_REFERENCE_POINTS", 400)),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+LHAPDF_DATA_PATH=$PWD/{params.pdfsets} python3 {input.script} --ebeam {params.setup[ebeam]} --hbeam {params.setup[hbeam]} \
+  --pdf {params.setup[pdf_ffns]} --pdf-zm {params.setup[pdf]} --mc {params.setup[mc]} --scale-factor {params.scale_factor} \
+  --q2 {params.setup[q2][0]} {params.setup[q2][1]} --y {params.setup[y][0]} {params.setup[y][1]} --w2 {params.setup[w2]} \
+  --generated-q2 {params.q2min} --alpha {wildcards.CHARM_ALPHA} --points {params.points} --binning {input.binning} \
+  --output {output} > {log} 2>&1
+"""
+
+
+rule charm_dis_plots:
+    """Every histogram of the analysis, the samples overlaid (rivet-mkhtml)."""
+    input:
+        yoda=expand("results/charm_dis/{{CHARM_SETUP}}/{CHARM_SAMPLE}.yoda", CHARM_SAMPLE=CHARM_DIS_SAMPLES),
+        plot=f"{CHARM_DIS_RIVET}/MC_EIC_CHARM_DIS.plot",
+    output:
+        directory("results/charm_dis/{CHARM_SETUP}/plots"),
+    log:
+        "logs/charm_dis/{CHARM_SETUP}/plots.log",
+    params:
+        rivet=CHARM_DIS_RIVET,
+        inputs=lambda w: " ".join(f"results/charm_dis/{w.CHARM_SETUP}/{s}.yoda:Title={s}" for s in CHARM_DIS_SAMPLES),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+RIVET_ANALYSIS_PATH=$PWD/{params.rivet} RIVET_PLOT_PATH=$PWD/{params.rivet} rivet-mkhtml -o {output} {params.inputs} > {log} 2>&1
+"""
+
+
+rule charm_dis_compare:
+    input:
+        expand("results/charm_dis/{{CHARM_SETUP}}/{CHARM_SAMPLE}.yoda", CHARM_SAMPLE=CHARM_DIS_SAMPLES),
+        expand("results/charm_dis/{{CHARM_SETUP}}/{CHARM_SAMPLE}.json", CHARM_SAMPLE=CHARM_DIS_SAMPLES),
+        expand("results/charm_dis/{{CHARM_SETUP}}/reference_{CHARM_ALPHA}.json", CHARM_ALPHA=["fixed", "running"]),
+        inclusive=lambda w: expand("results/inclusive_dis/{SETUP}/reference_{ALPHA}.json",
+                                   SETUP=CHARM_DIS_SETUPS[w.CHARM_SETUP]["inclusive"], ALPHA=["fixed", "running"]),
+        setups=f"{CHARM_DIS_DIR}/setups.yml",
+        inclusive_setups=f"{INCLUSIVE_DIS_DIR}/setups.yml",
+        binning=f"{INCLUSIVE_DIS_DIR}/rivet/binning.json",
+        script=f"{CHARM_DIS_DIR}/scripts/compare.py",
+        inclusive_script=f"{INCLUSIVE_DIS_DIR}/scripts/compare.py",
+    output:
+        "results/charm_dis/{CHARM_SETUP}/report.md",
+        "results/charm_dis/{CHARM_SETUP}/tests.json",
+        "results/charm_dis/{CHARM_SETUP}/comparison.json",
+        "results/charm_dis/{CHARM_SETUP}/cross_sections.png",
+        "results/charm_dis/{CHARM_SETUP}/hadrons.png",
+    params:
+        samples=" ".join(f"{s}:{a}:{r}" for s, (a, r) in CHARM_DIS_SAMPLES.items()),
+        inclusive=lambda w: f"results/inclusive_dis/{CHARM_DIS_SETUPS[w.CHARM_SETUP]['inclusive']}",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --setups {input.setups} --inclusive-setups {input.inclusive_setups} --setup {wildcards.CHARM_SETUP} \
+  --binning {input.binning} --results results/charm_dis/{wildcards.CHARM_SETUP} --inclusive-results {params.inclusive} \
+  {params.samples}
+"""
+
+
+rule charm_dis_versions:
+    output:
+        "results/charm_dis/versions.txt",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+{{
+  echo "Pythia: $(pythia8-config --version 2>/dev/null || echo unknown)"
+  echo "Sherpa: $(Sherpa --version 2>&1 | tail -n 1)"
+  echo "Herwig: $(ls -d "$(dirname "$(realpath "$(command -v Herwig)")")/.." | xargs realpath | xargs basename)"
+  echo "LHAPDF: $(lhapdf-config --version)"
+  echo "Reference: benchmarks/charm_dis/scripts/charm_reference.py, numpy $(python3 -c 'import numpy; print(numpy.__version__)')"
+  echo "Rivet: $(rivet --version 2>&1 | head -n 1)"
+  head -n 3 /etc/jug_info 2>/dev/null || true
+}} > {output}
+"""
+
+
+rule charm_dis_summary:
+    input:
+        lambda w: expand("results/charm_dis/{CHARM_SETUP}/report.md", CHARM_SETUP=charm_dis_selection()),
+        lambda w: expand("results/charm_dis/{CHARM_SETUP}/plots", CHARM_SETUP=charm_dis_selection()),
+        "results/charm_dis/versions.txt",
+        definition=f"{CHARM_DIS_DIR}/benchmark.json",
+        script=f"{CHARM_DIS_DIR}/scripts/summary.py",
+    output:
+        "results/charm_dis/summary.md",
+        "results/charm_dis.json",
+    params:
+        setups=lambda w: " ".join(charm_dis_selection()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --benchmark {input.definition} --results results/charm_dis \
+  --output results/charm_dis.json {params.setups}
+"""
+
+
+rule charm_dis:
+    """Entry point: every selected setup, summarized in results/charm_dis/summary.md."""
+    input:
+        "results/charm_dis/summary.md",
+    message:
+        "See results/charm_dis/summary.md"
+
+
+rule charm_dis_check:
+    """Fail (non-zero exit) unless the benchmark result is pass. The CI collect job runs the inclusive
+    benchmark's check.py directly."""
+    input:
+        result="results/charm_dis.json",
+        script=f"{INCLUSIVE_DIS_DIR}/scripts/check.py",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: "python3 {input.script} {input.result}"
