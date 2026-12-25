@@ -1,0 +1,152 @@
+# Setups of the e+p exclusive vector-meson benchmark: e p -> e' p V in eSTARlight, Sartre and lAger.
+#
+#   ebeam, hbeam   beam energies [GeV]
+#   meson          rho, phi, jpsi or upsilon
+#   q2             generated Q2 range [GeV^2]; Sartre starts at 0.001 GeV^2, the lower edge of its tables
+#   regime         photo: Q2 below 1 GeV^2, compared with HERA photoproduction where Q2 < 0.01 GeV^2
+#                  dis:   electroproduction, compared with the HERA Q2 dependence
+#   generators     estarlight     e_starlight, narrow resonance (PROD_MODE = 12)
+#                  sartre         bSat KMW, real-amplitude and skewedness corrections, lambda <= 0.4
+#                  sartre_nocorr  the same without the two corrections (the default of Sartre's example runcard)
+#                  lager          oleksii_2vmp, the eic/00mrad example of the lAger installation
+#   ci             part of the default (CI) selection
+#
+# Names: ep_<meson>_<EBEAM>x<HBEAM>_<regime>.
+
+ep_rho_10x100_photo:
+  ebeam: 10
+  hbeam: 100
+  meson: rho
+  regime: photo
+  q2: [0, 1]
+  generators: [estarlight, sartre, sartre_nocorr]
+
+ep_rho_10x100_dis:
+  ebeam: 10
+  hbeam: 100
+  meson: rho
+  regime: dis
+  q2: [1, 50]
+  generators: [estarlight, sartre, sartre_nocorr]
+
+ep_phi_10x100_photo:
+  ebeam: 10
+  hbeam: 100
+  meson: phi
+  regime: photo
+  q2: [0, 1]
+  generators: [estarlight, sartre, sartre_nocorr]
+
+ep_phi_10x100_dis:
+  ebeam: 10
+  hbeam: 100
+  meson: phi
+  regime: dis
+  q2: [1, 50]
+  generators: [estarlight, sartre, sartre_nocorr]
+
+ep_jpsi_10x100_photo:
+  ebeam: 10
+  hbeam: 100
+  meson: jpsi
+  regime: photo
+  q2: [0, 1]
+  generators: [estarlight, sartre, sartre_nocorr, lager]
+  ci: true
+
+ep_jpsi_10x100_dis:
+  ebeam: 10
+  hbeam: 100
+  meson: jpsi
+  regime: dis
+  q2: [1, 50]
+  generators: [estarlight, sartre, sartre_nocorr, lager]
+
+ep_upsilon_10x100_photo:
+  ebeam: 10
+  hbeam: 100
+  meson: upsilon
+  regime: photo
+  q2: [0, 1]
+  generators: [estarlight, lager]
+  ci: true
+
+ep_upsilon_10x100_dis:
+  ebeam: 10
+  hbeam: 100
+  meson: upsilon
+  regime: dis
+  q2: [1, 50]
+  generators: [estarlight, lager]
+
+ep_rho_18x275_photo:
+  ebeam: 18
+  hbeam: 275
+  meson: rho
+  regime: photo
+  q2: [0, 1]
+  generators: [estarlight, sartre, sartre_nocorr]
+  ci: true
+
+ep_rho_18x275_dis:
+  ebeam: 18
+  hbeam: 275
+  meson: rho
+  regime: dis
+  q2: [1, 50]
+  generators: [estarlight, sartre, sartre_nocorr]
+  ci: true
+
+ep_phi_18x275_photo:
+  ebeam: 18
+  hbeam: 275
+  meson: phi
+  regime: photo
+  q2: [0, 1]
+  generators: [estarlight, sartre, sartre_nocorr]
+  ci: true
+
+ep_phi_18x275_dis:
+  ebeam: 18
+  hbeam: 275
+  meson: phi
+  regime: dis
+  q2: [1, 50]
+  generators: [estarlight, sartre, sartre_nocorr]
+  ci: true
+
+ep_jpsi_18x275_photo:
+  ebeam: 18
+  hbeam: 275
+  meson: jpsi
+  regime: photo
+  q2: [0, 1]
+  generators: [estarlight, sartre, sartre_nocorr, lager]
+  ci: true
+
+ep_jpsi_18x275_dis:
+  ebeam: 18
+  hbeam: 275
+  meson: jpsi
+  regime: dis
+  q2: [1, 50]
+  generators: [estarlight, sartre, sartre_nocorr, lager]
+  ci: true
+
+ep_upsilon_18x275_photo:
+  ebeam: 18
+  hbeam: 275
+  meson: upsilon
+  regime: photo
+  q2: [0, 1]
+  generators: [estarlight, lager]
+  ci: true
+
+ep_upsilon_18x275_dis:
+  ebeam: 18
+  hbeam: 275
+  meson: upsilon
+  regime: dis
+  q2: [1, 50]
+  generators: [estarlight, lager]
+  ci: true

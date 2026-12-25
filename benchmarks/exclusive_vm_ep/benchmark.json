@@ -1,0 +1,6 @@
+{
+  "name": "exclusive_vm_ep",
+  "title": "Exclusive vector mesons in e+p: eSTARlight, Sartre and lAger against HERA",
+  "description": "e p -> e' p V (rho0, phi, J/psi, Upsilon) at 10x100 and 18x275 GeV in photoproduction and electroproduction: closure of each generator's printed cross section, event content and four-momentum conservation, generator/generator ratios of sigma(gamma* p -> V p) unfolded with one transverse photon flux, and W dependence, Q2 dependence, t slope and normalization against H1 and ZEUS measurements",
+  "target": "1.0"
+}

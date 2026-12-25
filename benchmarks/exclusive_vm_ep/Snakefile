@@ -1,0 +1,399 @@
+# Exclusive vector mesons in e+p: e p -> e' p V in eSTARlight, Sartre and lAger, against HERA.
+#
+# For every setup of setups.yml (beam energies, meson, Q2 range) one sample per generator is produced,
+# unfolded to sigma(gamma* p -> V p) with one photon flux and compared with the other generators and
+# with H1 and ZEUS measurements (hera.yml).
+#
+# eSTARlight, Sartre and lAger come with the container (eic_xl). Sartre's sartreMain and its amplitude
+# tables come from the rules of benchmarks/exclusive_vm, inherited with this benchmark's own
+# output files. A container whose lAger does not start (3.7.0
+# without the fixes of eic-spack#1167 and #1168) gives lAger samples marked unavailable and checks with
+# result "error"; --config EXCLUSIVE_VM_EP_LAGER=build compiles the fixed lAger instead.
+#
+#   snakemake --cores 4 exclusive_vm_ep                                      CI selection, 100000 events
+#   snakemake --cores 8 exclusive_vm_ep --config EXCLUSIVE_VM_EP_SETUPS=all
+#   snakemake --cores 4 results/exclusive_vm_ep/ep_jpsi_18x275_photo/report.md
+#
+# See README.md for the options and the outputs.
+
+import yaml
+
+EXCLUSIVE_VM_EP_DIR = "benchmarks/exclusive_vm_ep"
+with open(f"{EXCLUSIVE_VM_EP_DIR}/setups.yml") as setups_file:
+    EXCLUSIVE_VM_EP_SETUPS = yaml.safe_load(setups_file)
+EXCLUSIVE_VM_EP_SCRIPTS = ([f"{EXCLUSIVE_VM_EP_DIR}/scripts/{name}.py" for name in ("models", "samples")]
+                           + ["benchmarks/exclusive_vm/scripts/estarlight_model.py"])
+
+EXCLUSIVE_VM_EP_N_EVENTS = int(config.get("EXCLUSIVE_VM_EP_N_EVENTS", 100000))
+EXCLUSIVE_VM_EP_SEED = int(config.get("EXCLUSIVE_VM_EP_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+EXCLUSIVE_VM_EP_LAGER = str(config.get("EXCLUSIVE_VM_EP_LAGER", "container"))   # container or build
+EXCLUSIVE_VM_EP_LAGER_BUILD = "sim_output/exclusive_vm_ep/lager"
+# eic-spack commit with the lAger fixes (#1167, #1168): patches and Find modules of the build
+EXCLUSIVE_VM_EP_EIC_SPACK = config.get("EXCLUSIVE_VM_EP_EIC_SPACK", "72eb31ce4a77ce9ccc229d261024216d5dd031fb")
+
+EXCLUSIVE_VM_EP_MESON = {  # PDG id, decay daughter (Sartre userInt; eSTARlight and lAger decay as configured), Sartre table name
+    "rho": {"pid": 113, "daughter": 211, "lager": None},
+    "phi": {"pid": 333, "daughter": 321, "lager": None},
+    "jpsi": {"pid": 443, "daughter": 11, "lager": "jpsi-{ebeam}on{hbeam}.disp-jpsi-00-electron.json"},
+    "upsilon": {"pid": 553, "daughter": 11, "lager": "upsilon-{ebeam}on{hbeam}.disp-ups-87-electron.json"},
+}
+EXCLUSIVE_VM_EP_SARTRE = {  # dipole model, parameter set, corrections
+    "sartre": {"model": "bSat", "parameter_set": "KMW", "corrections": "true", "max_lambda": 0.4},
+    "sartre_nocorr": {"model": "bSat", "parameter_set": "KMW", "corrections": "false", "max_lambda": 0.4},
+}
+EXCLUSIVE_VM_EP_SARTRE_Q2MIN = 0.001   # lower edge of Sartre's e+p tables [GeV^2]
+
+
+def exclusive_vm_ep_selection():
+    selection = str(config.get("EXCLUSIVE_VM_EP_SETUPS", "ci"))
+    if selection == "ci":
+        return [setup for setup, options in EXCLUSIVE_VM_EP_SETUPS.items() if options.get("ci")]
+    if selection == "all":
+        return list(EXCLUSIVE_VM_EP_SETUPS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in EXCLUSIVE_VM_EP_SETUPS]
+    if unknown:
+        raise ValueError(f"EXCLUSIVE_VM_EP_SETUPS: unknown setups {unknown}; see {EXCLUSIVE_VM_EP_DIR}/setups.yml")
+    return names
+
+
+def exclusive_vm_ep_samples(wildcards):
+    """The files compare.py reads for one setup: per generator the events, the log and, for lAger, the status."""
+    files = []
+    for generator in EXCLUSIVE_VM_EP_SETUPS[wildcards.EPSETUP]["generators"]:
+        base = f"sim_output/exclusive_vm_ep/{wildcards.EPSETUP}/{generator}"
+        if generator == "estarlight":
+            files += [f"{base}/slight.out", f"{base}/slight.log"]
+        elif generator == "lager":
+            files += [f"{base}/status.txt", f"{base}/lager.log"]
+        else:
+            files += [f"{base}/sartre.root", f"{base}/sartre.log"]
+    return files
+
+
+wildcard_constraints:
+    EPSETUP="|".join(re.escape(k) for k in EXCLUSIVE_VM_EP_SETUPS),
+    EPSARTRE="|".join(EXCLUSIVE_VM_EP_SARTRE),
+
+
+rule exclusive_vm_ep_estarlight:
+    """eSTARlight, e+p, narrow resonance (PROD_MODE = 12, also for the rho: the wide-resonance mode 13
+    prints the same cross section and takes 100 times longer per event)."""
+    output:
+        events="sim_output/exclusive_vm_ep/{EPSETUP}/estarlight/slight.out",
+        log="sim_output/exclusive_vm_ep/{EPSETUP}/estarlight/slight.log",
+        config="sim_output/exclusive_vm_ep/{EPSETUP}/estarlight/slight.in",
+    log:
+        "logs/exclusive_vm_ep/{EPSETUP}/estarlight.log",
+    params:
+        dir="sim_output/exclusive_vm_ep/{EPSETUP}/estarlight",
+        electron_gamma=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["ebeam"] / ELECTRON_MASS,
+        target_gamma=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["hbeam"] / PROTON_MASS,
+        pid=lambda w: EXCLUSIVE_VM_EP_MESON[EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["meson"]]["pid"],
+        q2min=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["q2"][0],
+        q2max=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["q2"][1],
+        nevents=EXCLUSIVE_VM_EP_N_EVENTS,
+        seed=EXCLUSIVE_VM_EP_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cat > {output.config} <<EOF
+baseFileName = slight
+TARGET_BEAM_Z = 1
+TARGET_BEAM_A = 1
+ELECTRON_BEAM_GAMMA = {params.electron_gamma}
+TARGET_BEAM_GAMMA = {params.target_gamma}
+W_MAX = -1
+W_MIN = -1
+W_N_BINS = 50
+W_GP_MAX = -1
+W_GP_MIN = -1
+EGA_N_BINS = 400
+CUT_PT = 0
+PT_MIN = 1.0
+PT_MAX = 3.0
+PROD_MODE = 12
+N_EVENTS = {params.nevents}
+PROD_PID = {params.pid}
+RND_SEED = {params.seed}
+BREAKUP_MODE = 5
+OUTPUT_FORMAT = 0
+MIN_GAMMA_Q2 = {params.q2min}
+MAX_GAMMA_Q2 = {params.q2max}
+QUANTUM_GLAUBER = 1
+SELECT_IMPULSE_VM = 0
+EOF
+(cd {params.dir} && e_starlight) > {log} 2>&1
+cp {log} {output.log}
+"""
+
+
+# Sartre: the rules of benchmarks/exclusive_vm with this benchmark's own files. The two benchmarks run as
+# separate CI jobs that share sim_output/ (bin/mkdir_local_data_link), so they must not write the same
+# sartreMain and tables.
+EXCLUSIVE_VM_EP_SARTRE_DIR = "sim_output/exclusive_vm_ep/sartre"
+
+
+use rule exclusive_vm_sartre_main as exclusive_vm_ep_sartre_main with:
+    output:
+        f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/bin/sartreMain",
+    log:
+        "logs/exclusive_vm_ep/sartre_main.log",
+    params:
+        build=f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/build-examples",
+        sartre=EXCLUSIVE_VM_EP_SARTRE_DIR,
+
+
+use rule exclusive_vm_sartre_fetch_tables as exclusive_vm_ep_sartre_fetch_tables with:
+    output:
+        "sim_output/exclusive_vm_ep/sartre_tables/{TABLESET}.tar.gz",
+
+
+use rule exclusive_vm_sartre_install_tables as exclusive_vm_ep_sartre_install_tables with:
+    input:
+        tarball="sim_output/exclusive_vm_ep/sartre_tables/{TABLESET}.tar.gz",
+    output:
+        touch(f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables/{{TABLESET}}.installed"),
+    params:
+        tables=f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables",
+
+
+rule exclusive_vm_ep_sartre:
+    """Sartre e+p with sartreMain and the proton tables of benchmarks/exclusive_vm."""
+    input:
+        main=f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/bin/sartreMain",
+        tables=lambda w: (f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables/ep-{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['model']}-"
+                          f"{EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]['meson']}-{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['parameter_set']}.installed"),
+    output:
+        root="sim_output/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}/sartre.root",
+        log="sim_output/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}/sartre.log",
+        runcard="sim_output/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}/runcard.txt",
+    log:
+        "logs/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}.log",
+    params:
+        sartre=EXCLUSIVE_VM_EP_SARTRE_DIR,
+        ebeam=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["ebeam"],
+        hbeam=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["hbeam"],
+        model=lambda w: EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]["model"],
+        parameter_set=lambda w: EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]["parameter_set"],
+        corrections=lambda w: EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]["corrections"],
+        max_lambda=lambda w: EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]["max_lambda"],
+        pid=lambda w: EXCLUSIVE_VM_EP_MESON[EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["meson"]]["pid"],
+        daughter=lambda w: EXCLUSIVE_VM_EP_MESON[EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["meson"]]["daughter"],
+        q2min=lambda w: max(EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["q2"][0], EXCLUSIVE_VM_EP_SARTRE_Q2MIN),
+        q2max=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["q2"][1],
+        nevents=EXCLUSIVE_VM_EP_N_EVENTS,
+        seed=EXCLUSIVE_VM_EP_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cat > {output.runcard} <<EOF
+# exclusive_vm_ep benchmark: {wildcards.EPSETUP}, {wildcards.EPSARTRE}
+eBeamEnergy = {params.ebeam}
+hBeamEnergy = {params.hbeam}
+A = 1
+UPC = false
+numberOfEvents = {params.nevents}
+timesToShow = 4
+verbose = true
+verboseLevel = 1
+rootfile = sartre.root
+dipoleModel = {params.model}
+dipoleModelParameterSet = {params.parameter_set}
+vectorMesonId = {params.pid}
+tableSetType = total_and_coherent
+userInt = {params.daughter}
+Q2min = {params.q2min}
+Q2max = {params.q2max}
+Wmin = 1000000
+Wmax = 0
+correctForRealAmplitude = {params.corrections}
+correctSkewedness = {params.corrections}
+maxLambdaUsedInCorrections = {params.max_lambda}
+enableNuclearBreakup = false
+maxNuclearExcitationEnergy = 3.0
+applyPhotonFlux = true
+seed = {params.seed}
+EOF
+SARTRE_DIR=$PWD/{params.sartre} {input.main} {output.runcard} {output.root} > {log} 2>&1
+cp {log} {output.log}
+"""
+
+
+rule exclusive_vm_ep_lager_build:
+    """lAger 3.7.0 with the patches of eic-spack (#1167: ROOT 6.38 start-up crash, link libraries, installed
+    examples; #1168: jpacPhoto phase space), for containers whose lAger does not start. Only with
+    --config EXCLUSIVE_VM_EP_LAGER=build. Source from eicweb.phy.anl.gov, patches and Find modules from
+    eic-spack at a fixed commit; HepMC2, PHOTOS and jpacPhoto from the container."""
+    output:
+        f"{EXCLUSIVE_VM_EP_LAGER_BUILD}/bin/lager",
+    log:
+        "logs/exclusive_vm_ep/lager_build.log",
+    params:
+        prefix=EXCLUSIVE_VM_EP_LAGER_BUILD,
+        recipe=f"https://raw.githubusercontent.com/eic/eic-spack/{EXCLUSIVE_VM_EP_EIC_SPACK}/spack_repo/eic/packages/lager",
+        source="https://eicweb.phy.anl.gov/monte_carlo/lager/-/archive/3.7.0/lager-3.7.0.tar.gz",
+        sha256="3ba025b744caae17e7109d8f8a19edd3e2ffdd79d07ff692373f15e92310f2f5",
+    threads: 4
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+exec > {log} 2>&1
+prefix=$PWD/{params.prefix}
+work=$prefix/build
+rm -rf $work && mkdir -p $work/recipe && cd $work
+curl -fsSL --retry 3 -o lager.tar.gz {params.source}
+echo "{params.sha256}  lager.tar.gz" | sha256sum -c -
+tar xzf lager.tar.gz
+for file in FindHepMC.cmake Findphotospp.cmake fix-photospp-includes.patch root-6.38-unknown-particle.patch \
+            link-libraries.patch jpacphoto-pole-mass-phase-space.patch; do
+  curl -fsSL --retry 3 -o recipe/$file {params.recipe}/$file
+done
+for patch in recipe/*.patch; do patch -d lager-3.7.0 -p1 < $patch; done
+# the container's view (the directory above bin/root) has HepMC2, PHOTOS and jpacPhoto
+view=$(dirname $(dirname $(command -v root)))
+cmake -S lager-3.7.0 -B obj -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_Fortran_COMPILER=gfortran \
+  -DCMAKE_INSTALL_PREFIX=$prefix -DCMAKE_INSTALL_RPATH=$prefix/lib -DCMAKE_MODULE_PATH=$work/recipe \
+  -DHEPMC_DIR=$view -DPHOTOSPP_DIR=$view
+cmake --build obj -j {threads}
+cmake --install obj
+mkdir -p $prefix/share && rm -rf $prefix/share/lager-examples && cp -r lager-3.7.0/examples $prefix/share/lager-examples
+LD_LIBRARY_PATH=$prefix/lib:${{LD_LIBRARY_PATH:-}} $prefix/bin/lager --help
+"""
+
+
+rule exclusive_vm_ep_lager:
+    """lAger with the eic/00mrad example of its installation for the setup's meson and beam energies:
+    lumi removed (it overrides the number of events), Q2 range of the setup. status.txt is "ok", or
+    "unavailable: <reason>" when lAger does not start or has no examples; the rule does not fail then, so
+    that the other generators' results are kept, and compare.py turns the status into checks with result
+    "error"."""
+    input:
+        lambda w: [f"{EXCLUSIVE_VM_EP_LAGER_BUILD}/bin/lager"] if EXCLUSIVE_VM_EP_LAGER == "build" else [],
+    output:
+        status="sim_output/exclusive_vm_ep/{EPSETUP}/lager/status.txt",
+        log="sim_output/exclusive_vm_ep/{EPSETUP}/lager/lager.log",
+    log:
+        "logs/exclusive_vm_ep/{EPSETUP}/lager.log",
+    params:
+        dir="sim_output/exclusive_vm_ep/{EPSETUP}/lager",
+        build=EXCLUSIVE_VM_EP_LAGER_BUILD if EXCLUSIVE_VM_EP_LAGER == "build" else "",
+        example=lambda w: EXCLUSIVE_VM_EP_MESON[EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["meson"]]["lager"].format(**EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]),
+        q2min=lambda w: max(EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["q2"][0], 1e-12),
+        q2max=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["q2"][1],
+        nevents=EXCLUSIVE_VM_EP_N_EVENTS,
+        seed=EXCLUSIVE_VM_EP_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+exec > {log} 2>&1
+rm -rf {params.dir}/out && mkdir -p {params.dir}/out
+unavailable() {{
+  echo "lAger unavailable: $1"
+  echo "unavailable: $1" > {output.status}
+  cp {log} {output.log}
+  exit 0
+}}
+if [ -n "{params.build}" ]; then
+  prefix=$PWD/{params.build}
+  export LD_LIBRARY_PATH=$prefix/lib:${{LD_LIBRARY_PATH:-}}
+  lager=$prefix/bin/lager
+else
+  lager=$(command -v lager) || unavailable "no lager executable in the container"
+  prefix=$(dirname $(dirname $(readlink -f $lager)))
+fi
+code=0
+$lager --help > {params.dir}/help.txt 2>&1 || code=$?
+tail -n 5 {params.dir}/help.txt
+[ $code -eq 0 ] || unavailable "lager --help exits with code $code ($lager)"
+example=$prefix/share/lager-examples/eic/00mrad/{params.example}
+[ -f $example ] || unavailable "no example configuration $example"
+python3 - $example {params.dir}/lager.json <<EOF
+import json, sys
+config = json.load(open(sys.argv[1]))
+config["mc"].pop("lumi", None)          # a luminosity takes precedence over the number of events
+config["mc"]["output_hepmc"] = "false"
+config["mc"]["generator"]["photon"]["Q2_range"] = ["{params.q2min}", "{params.q2max}"]
+json.dump(config, open(sys.argv[2], "w"), indent=1)
+EOF
+# a failing lAger run is an error of the benchmark, not an unavailable generator
+$lager -c {params.dir}/lager.json -r {params.seed} -e {params.nevents} -o {params.dir}/out
+mv {params.dir}/out/*.root {params.dir}/lager.root
+echo "$($lager --help 2>&1 | grep -o 'Version: [0-9.]*' | head -n 1), $lager" > {params.dir}/version.txt
+echo ok > {output.status}
+cp {log} {output.log}
+"""
+
+
+rule exclusive_vm_ep_compare:
+    input:
+        exclusive_vm_ep_samples,
+        setups=f"{EXCLUSIVE_VM_EP_DIR}/setups.yml",
+        hera=f"{EXCLUSIVE_VM_EP_DIR}/hera.yml",
+        script=f"{EXCLUSIVE_VM_EP_DIR}/scripts/compare.py",
+        shared=EXCLUSIVE_VM_EP_SCRIPTS,
+    output:
+        "results/exclusive_vm_ep/{EPSETUP}/report.md",
+        "results/exclusive_vm_ep/{EPSETUP}/tests.json",
+        "results/exclusive_vm_ep/{EPSETUP}/comparison.json",
+        "results/exclusive_vm_ep/{EPSETUP}/cross_sections.png",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --setups {input.setups} --hera {input.hera} --setup {wildcards.EPSETUP} \
+  --sim sim_output/exclusive_vm_ep/{wildcards.EPSETUP} \
+  --out results/exclusive_vm_ep/{wildcards.EPSETUP}
+"""
+
+
+rule exclusive_vm_ep_versions:
+    input:
+        lambda w: expand("results/exclusive_vm_ep/{EPSETUP}/report.md", EPSETUP=exclusive_vm_ep_selection()),
+    output:
+        "results/exclusive_vm_ep/versions.txt",
+    params:
+        server=EXCLUSIVE_VM_TABLE_SERVER,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+estarlight=$( (cd $(mktemp -d) && e_starlight 2>&1 || true) | grep -o 'spack-stage-estarlight-[0-9.]*[0-9]' | head -n 1 || true)
+sartre=$(cat sim_output/exclusive_vm_ep/*/sartre/sartre.log 2> /dev/null | grep -o 'Sartre, Version [0-9.]*' | head -n 1 || true)
+lager=$(cat sim_output/exclusive_vm_ep/*/lager/version.txt 2> /dev/null | sort -u | head -n 1 || true)
+{{
+  echo "eSTARlight: ${{estarlight#spack-stage-estarlight-}} ($(command -v e_starlight))"
+  echo "Sartre: ${{sartre#Sartre, Version }} ($(readlink -f ${{SARTRE_DIR:?}})), tables from {params.server}"
+  echo "lAger: ${{lager:-$(sort -u sim_output/exclusive_vm_ep/*/lager/status.txt 2> /dev/null | head -n 1)}}"
+  head -n 3 /etc/jug_info 2>/dev/null || true
+}} > {output}
+"""
+
+
+rule exclusive_vm_ep_summary:
+    input:
+        lambda w: expand("results/exclusive_vm_ep/{EPSETUP}/report.md", EPSETUP=exclusive_vm_ep_selection()),
+        "results/exclusive_vm_ep/versions.txt",
+        definition=f"{EXCLUSIVE_VM_EP_DIR}/benchmark.json",
+        script=f"{EXCLUSIVE_VM_EP_DIR}/scripts/summary.py",
+    output:
+        "results/exclusive_vm_ep/summary.md",
+        "results/exclusive_vm_ep/summary.png",
+        "results/exclusive_vm_ep.json",
+    params:
+        setups=lambda w: " ".join(exclusive_vm_ep_selection()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --benchmark {input.definition} --results results/exclusive_vm_ep \
+  --output results/exclusive_vm_ep.json {params.setups}
+"""
+
+
+rule exclusive_vm_ep:
+    """Entry point: every selected setup, summarized in results/exclusive_vm_ep/summary.md."""
+    input:
+        "results/exclusive_vm_ep/summary.md",
+    message:
+        "See results/exclusive_vm_ep/summary.md"
+
+
+rule exclusive_vm_ep_check:
+    """Fail (non-zero exit) unless the benchmark result is pass. The CI collect job runs check.py directly."""
+    input:
+        result="results/exclusive_vm_ep.json",
+        script="benchmarks/exclusive_vm/scripts/check.py",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: "python3 {input.script} {input.result}"
