@@ -1,0 +1,422 @@
+# Inclusive charged-current DIS benchmark: e- p -> nu X at leading order in Pythia 8, Herwig 7 and
+# Sherpa against a reference calculation (scripts/cc_reference.py) with the same parton distributions
+# and each generator's electroweak parameters.
+#
+# Built on the neutral-current benchmark (benchmarks/inclusive_dis, included before this file): its
+# LHAPDF sets (rule inclusive_dis_pdfsets), its Pythia 8 driver and its check.py are used as they are.
+# For every setup of setups.yml each generator makes one sample; scripts/sample_info.py collects its
+# cross section and electroweak parameters; each sample goes through the Rivet analysis MC_EIC_CCDIS
+# (rivet/); cc_compare.py reads only its YODA files and the references.
+#
+#   snakemake --cores 4 inclusive_cc_dis                                    CI selection, 100000 events
+#   snakemake --cores 4 results/inclusive_cc_dis/ep_18x275/report.md        one setup
+#
+# See README.md for the options and the outputs.
+
+import re
+
+import yaml
+
+INCLUSIVE_CC_DIS_DIR = "benchmarks/inclusive_cc_dis"
+with open(f"{INCLUSIVE_CC_DIS_DIR}/setups.yml") as setups_file:
+    INCLUSIVE_CC_DIS_SETUPS = yaml.safe_load(setups_file)
+
+INCLUSIVE_CC_DIS_N_EVENTS = int(config.get("INCLUSIVE_CC_DIS_N_EVENTS", 100000))
+INCLUSIVE_CC_DIS_SEED = int(config.get("INCLUSIVE_CC_DIS_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+INCLUSIVE_CC_DIS_RIVET = "sim_output/inclusive_cc_dis/rivet"
+INCLUSIVE_CC_DIS_GENERATORS = ["pythia8", "sherpa", "herwig"]
+# the generators start below the fiducial range in Q2, so that events can migrate into the
+# Jacquet-Blondel fiducial range from below
+INCLUSIVE_CC_DIS_Q2_MARGIN = 0.5
+# from the neutral-current benchmark
+INCLUSIVE_CC_DIS_PDFSETS = INCLUSIVE_DIS_PDFSETS
+INCLUSIVE_CC_DIS_PDFSETS_DONE = f"{INCLUSIVE_DIS_PDFSETS}/sets.txt"
+INCLUSIVE_CC_DIS_PYTHIA8 = "sim_output/inclusive_dis/pythia8/dis"
+# Pythia 8: SigmaProcess:alphaEMorder, -1 alpha(M_Z) (benchmark), 0 alpha(0), 1 running (Pythia's default)
+INCLUSIVE_CC_DIS_PYTHIA8_ALPHAEM = int(config.get("INCLUSIVE_CC_DIS_PYTHIA8_ALPHAEM", -1))
+# Herwig: PDF of the electron beam, "none" (benchmark) or "default" (LeptonLeptonPDF: QED radiation)
+INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF = str(config.get("INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF", "none"))
+
+
+def inclusive_cc_dis_selection():
+    selection = str(config.get("INCLUSIVE_CC_DIS_SETUPS", "ci"))
+    if selection == "ci":
+        return [setup for setup, options in INCLUSIVE_CC_DIS_SETUPS.items() if options.get("ci")]
+    if selection == "all":
+        return list(INCLUSIVE_CC_DIS_SETUPS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in INCLUSIVE_CC_DIS_SETUPS]
+    if unknown:
+        raise ValueError(f"INCLUSIVE_CC_DIS_SETUPS: unknown setups {unknown}; see {INCLUSIVE_CC_DIS_DIR}/setups.yml")
+    return names
+
+
+def inclusive_cc_dis_setup(wildcards):
+    return INCLUSIVE_CC_DIS_SETUPS[wildcards.CC_SETUP]
+
+
+def inclusive_cc_dis_q2min(wildcards):
+    return INCLUSIVE_CC_DIS_Q2_MARGIN * INCLUSIVE_CC_DIS_SETUPS[wildcards.CC_SETUP]["q2"][0]
+
+
+wildcard_constraints:
+    CC_SETUP="|".join(re.escape(k) for k in INCLUSIVE_CC_DIS_SETUPS),
+    CC_GENERATOR="|".join(INCLUSIVE_CC_DIS_GENERATORS),
+    CC_REFERENCE="|".join(INCLUSIVE_CC_DIS_GENERATORS + ["common"]),
+
+
+rule inclusive_cc_dis_pythia8:
+    """Pythia 8: t-channel W exchange (WeakBosonExchange:ff2ff(t:W)) with the settings of the
+    neutral-current benchmark, except alpha: the matrix element is normalised with alpha / sin2(theta_W),
+    and alpha(M_Z) is closest to the Fermi constant (README.md)."""
+    input:
+        exe=INCLUSIVE_CC_DIS_PYTHIA8,
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS_DONE,
+        script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/sample_info.py",
+    output:
+        hepmc=temp("sim_output/inclusive_cc_dis/{CC_SETUP}/pythia8/events.hepmc"),
+        info="sim_output/inclusive_cc_dis/{CC_SETUP}/pythia8/sample.json",
+        card="sim_output/inclusive_cc_dis/{CC_SETUP}/pythia8/cc.cmnd",
+    log:
+        "logs/inclusive_cc_dis/{CC_SETUP}/pythia8.log",
+    params:
+        dir="sim_output/inclusive_cc_dis/{CC_SETUP}/pythia8",
+        setup=inclusive_cc_dis_setup,
+        q2min=inclusive_cc_dis_q2min,
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS,
+        nevents=INCLUSIVE_CC_DIS_N_EVENTS,
+        seed=INCLUSIVE_CC_DIS_SEED,
+        alphaem=INCLUSIVE_CC_DIS_PYTHIA8_ALPHAEM,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cat > {output.card} <<EOF
+Beams:frameType = 2
+Beams:idA = 2212
+Beams:idB = 11
+Beams:eA = {params.setup[hbeam]}
+Beams:eB = {params.setup[ebeam]}
+WeakBosonExchange:ff2ff(t:W) = on
+PhaseSpace:Q2Min = {params.q2min}
+PDF:pSet = LHAGrid1:$PWD/{params.pdfsets}/{params.setup[pdf]}/{params.setup[pdf]}_0000.dat
+PDF:lepton = off
+TimeShower:QEDshowerByL = off
+SpaceShower:QEDshowerByL = off
+SpaceShower:dipoleRecoil = on
+SpaceShower:pTmaxMatch = 2
+! replaced defaults (README.md of the neutral-current benchmark)
+SigmaProcess:factorScale2 = 6
+SigmaProcess:renormScale2 = 6
+PhaseSpace:mHatMin = 1
+PhaseSpace:pTHatMinDiverge = 0.5
+! replaced default (README.md)
+SigmaProcess:alphaEMorder = {params.alphaem}
+! for sample_info.py
+Init:showAllSettings = on
+Init:showOneParticleData = 24
+Main:numberOfEvents = {params.nevents}
+Random:setSeed = on
+Random:seed = {params.seed}
+Next:numberCount = 0
+EOF
+{input.exe} {output.card} {output.hepmc} {params.dir}/info.json > {log} 2>&1
+python3 {input.script} pythia8 --info {params.dir}/info.json --log {log} --output {output.info} >> {log} 2>&1
+"""
+
+
+rule inclusive_cc_dis_sherpa:
+    """Sherpa: e- j -> nu_e j at leading order (Amegic, as in the neutral-current benchmark), default
+    scale, G_mu scheme, no QED radiation, no multiple interactions. Amegic writes the process's code on a
+    first run, makelibs compiles it, the second run generates."""
+    input:
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS_DONE,
+        script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/sample_info.py",
+    output:
+        hepmc=temp("sim_output/inclusive_cc_dis/{CC_SETUP}/sherpa/events.hepmc"),
+        info="sim_output/inclusive_cc_dis/{CC_SETUP}/sherpa/sample.json",
+        card="sim_output/inclusive_cc_dis/{CC_SETUP}/sherpa/Sherpa.yaml",
+    log:
+        "logs/inclusive_cc_dis/{CC_SETUP}/sherpa.log",
+    params:
+        dir="sim_output/inclusive_cc_dis/{CC_SETUP}/sherpa",
+        setup=inclusive_cc_dis_setup,
+        q2min=inclusive_cc_dis_q2min,
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS,
+        nevents=INCLUSIVE_CC_DIS_N_EVENTS,
+        seed=INCLUSIVE_CC_DIS_SEED,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
+log=$PWD/{log}
+script=$PWD/{input.script}
+cat > {output.card} <<EOF
+BEAMS: [11, 2212]
+BEAM_ENERGIES: [{params.setup[ebeam]}, {params.setup[hbeam]}]
+PDF_LIBRARY: LHAPDFSherpa
+PDF_SET: [None, {params.setup[pdf]}]
+MPI_PDF_SET: [None, {params.setup[pdf]}]
+BBR_PDF_SET: [None, {params.setup[pdf]}]
+MI_HANDLER: None
+ME_GENERATORS: [Amegic]
+EW_SCHEME: Gmu
+YFS: {{MODE: None}}
+ME_QED: {{ENABLED: false}}
+PROCESSES:
+- 11 93 -> 12 93:
+    Order: {{QCD: 0, EW: 2}}
+SELECTORS:
+- [Q2, 11, 12, {params.q2min}, 1e12]
+EVENTS: {params.nevents}
+RANDOM_SEED: {params.seed}
+EVENT_OUTPUT: HepMC3_GenEvent[events]
+EOF
+cd {params.dir}
+rm -rf Process Results.zip events events.gz
+Sherpa > $log 2>&1 || true
+if [ -x makelibs ]; then ./makelibs >> $log 2>&1; fi
+Sherpa >> $log 2>&1
+if [ -f events.gz ]; then gunzip -f events.gz; fi
+mv events events.hepmc
+python3 $script sherpa --log $log --events {params.nevents} --output sample.json >> $log 2>&1
+"""
+
+
+rule inclusive_cc_dis_herwig:
+    """Herwig 7: MEDISCC at leading order with the angular-ordered shower, the setup's PDF set for the
+    matrix element, the shower and the remnant, no upper limit on Q2 (its default is 100 GeV2), and no
+    PDF for the electron beam (its default radiates photons before the hard process; README.md). The
+    `get` lines at the end of the input are read by sample_info.py."""
+    input:
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS_DONE,
+        script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/sample_info.py",
+    output:
+        hepmc=temp("sim_output/inclusive_cc_dis/{CC_SETUP}/herwig/events.hepmc"),
+        info="sim_output/inclusive_cc_dis/{CC_SETUP}/herwig/sample.json",
+        card="sim_output/inclusive_cc_dis/{CC_SETUP}/herwig/DIS.in",
+    log:
+        "logs/inclusive_cc_dis/{CC_SETUP}/herwig.log",
+    params:
+        dir="sim_output/inclusive_cc_dis/{CC_SETUP}/herwig",
+        setup=inclusive_cc_dis_setup,
+        q2min=inclusive_cc_dis_q2min,
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS,
+        nevents=INCLUSIVE_CC_DIS_N_EVENTS,
+        seed=INCLUSIVE_CC_DIS_SEED,
+        lepton_pdf=INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF,
+        no_lepton_pdf="" if INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF == "default" else "set /Herwig/Particles/e-:PDF /Herwig/Partons/NoPDF",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
+# the container's Herwig does not find ThePEG's library on its own
+thepeg=$(dirname "$(find "$(dirname "$(realpath "$(command -v Herwig)")")/../.." -name 'libThePEG.so.*' 2>/dev/null | head -n 1)")
+export LD_LIBRARY_PATH=$thepeg${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}
+log=$PWD/{log}
+script=$PWD/{input.script}
+cat > {output.card} <<EOF
+read snippets/EPCollider.in
+cd /Herwig/EventHandlers
+set Luminosity:BeamEMaxA {params.setup[ebeam]}.*GeV
+set Luminosity:BeamEMaxB {params.setup[hbeam]}.*GeV
+set EventHandler:Cuts:ScaleMin {params.q2min}*GeV2
+set EventHandler:Cuts:ScaleMax 1000000.*GeV2
+set /Herwig/Cuts/ChargedCurrentCut:MinQ2 {params.q2min}
+set /Herwig/Cuts/ChargedCurrentCut:MaxQ2 1000000.
+cd /Herwig/Partons
+create ThePEG::LHAPDF BenchmarkPDF ThePEGLHAPDF.so
+set BenchmarkPDF:PDFName {params.setup[pdf]}
+set BenchmarkPDF:RemnantHandler HadronRemnants
+set /Herwig/Particles/p+:PDF BenchmarkPDF
+set /Herwig/Partons/EPExtractor:SecondPDF BenchmarkPDF
+set /Herwig/Shower/ShowerHandler:PDFB BenchmarkPDF
+{params.no_lepton_pdf}
+cd /Herwig/MatrixElements/
+insert SubProcess:MatrixElements[0] MEDISCC
+cd /Herwig/Generators
+read snippets/HepMC.in
+set /Herwig/Analysis/HepMC:PrintEvent {params.nevents}
+set /Herwig/Analysis/HepMC:Filename events.hepmc
+set EventGenerator:NumberOfEvents {params.nevents}
+set EventGenerator:RandomNumberGenerator:Seed {params.seed}
+saverun DIS EventGenerator
+get /Herwig/Model:EW/Scheme
+get /Herwig/Model:EW/FermiConstant
+get /Herwig/Particles/W+:NominalMass
+get /Herwig/CKM:theta_12
+get /Herwig/CKM:theta_13
+get /Herwig/CKM:theta_23
+get /Herwig/CKM:delta
+EOF
+cd {params.dir}
+rm -f DIS.run DIS.out events.hepmc
+Herwig read DIS.in > read.out 2> $log
+cat read.out >> $log
+Herwig run DIS.run >> $log 2>&1
+python3 $script herwig --out DIS.out --read read.out --version "$(Herwig --version 2>&1 | head -n 1)" \
+  --events {params.nevents} --note lepton_pdf={params.lepton_pdf} --output sample.json >> $log 2>&1
+"""
+
+
+rule inclusive_cc_dis_rivet_build:
+    input:
+        source=f"{INCLUSIVE_CC_DIS_DIR}/rivet/MC_EIC_CCDIS.cc",
+        info=f"{INCLUSIVE_CC_DIS_DIR}/rivet/MC_EIC_CCDIS.info",
+        plot=f"{INCLUSIVE_CC_DIS_DIR}/rivet/MC_EIC_CCDIS.plot",
+    output:
+        plugin=f"{INCLUSIVE_CC_DIS_RIVET}/RivetMC_EIC_CCDIS.so",
+        info=f"{INCLUSIVE_CC_DIS_RIVET}/MC_EIC_CCDIS.info",
+        plot=f"{INCLUSIVE_CC_DIS_RIVET}/MC_EIC_CCDIS.plot",
+    log:
+        "logs/inclusive_cc_dis/rivet_build.log",
+    params:
+        dir=INCLUSIVE_CC_DIS_RIVET,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+cp {input.source} {input.info} {input.plot} {params.dir}/
+(cd {params.dir} && rivet-build RivetMC_EIC_CCDIS.so MC_EIC_CCDIS.cc) > {log} 2>&1
+"""
+
+
+rule inclusive_cc_dis_rivet:
+    """A sample through the Rivet analysis in the setup's fiducial range, normalised to the cross
+    section the generator reports for its events."""
+    input:
+        hepmc="sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_GENERATOR}/events.hepmc",
+        info="sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_GENERATOR}/sample.json",
+        plugin=f"{INCLUSIVE_CC_DIS_RIVET}/RivetMC_EIC_CCDIS.so",
+    output:
+        yoda="results/inclusive_cc_dis/{CC_SETUP}/{CC_GENERATOR}.yoda",
+        info="results/inclusive_cc_dis/{CC_SETUP}/{CC_GENERATOR}.json",
+    log:
+        "logs/inclusive_cc_dis/{CC_SETUP}/rivet_{CC_GENERATOR}.log",
+    params:
+        rivet=INCLUSIVE_CC_DIS_RIVET,
+        setup=inclusive_cc_dis_setup,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+picobarn=$(python3 -c "import json; print(json.load(open('{input.info}'))['cross_section_pb'])")
+RIVET_ANALYSIS_PATH=$PWD/{params.rivet} rivet \
+  --analysis MC_EIC_CCDIS:Q2MIN={params.setup[q2][0]}:Q2MAX={params.setup[q2][1]}:YMIN={params.setup[y][0]}:YMAX={params.setup[y][1]}:W2MIN={params.setup[w2]}:ETAMAX={params.setup[eta]} \
+  --cross-section $picobarn -o {output.yoda} {input.hepmc} > {log} 2>&1
+cp {input.info} {output.info}
+"""
+
+
+rule inclusive_cc_dis_reference:
+    """The reference cross section in the fiducial range and in the bins of the Rivet analysis, with the
+    electroweak parameters of one generator (from its sample), or "common": the Fermi constant, the PDG
+    W mass and a diagonal CKM matrix."""
+    input:
+        script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/cc_reference.py",
+        nc=f"{INCLUSIVE_DIS_DIR}/scripts/dis_reference.py",
+        binning=f"{INCLUSIVE_CC_DIS_DIR}/rivet/binning.json",
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS_DONE,
+        parameters=lambda w: [] if w.CC_REFERENCE == "common" else f"results/inclusive_cc_dis/{w.CC_SETUP}/{w.CC_REFERENCE}.json",
+    output:
+        "results/inclusive_cc_dis/{CC_SETUP}/reference_{CC_REFERENCE}.json",
+    log:
+        "logs/inclusive_cc_dis/{CC_SETUP}/reference_{CC_REFERENCE}.log",
+    params:
+        setup=inclusive_cc_dis_setup,
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS,
+        points=int(config.get("INCLUSIVE_CC_DIS_REFERENCE_POINTS", 1000)),
+        parameters=lambda w, input: f"--parameters {input.parameters}" if input.parameters else "",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+LHAPDF_DATA_PATH=$PWD/{params.pdfsets} python3 {input.script} --ebeam {params.setup[ebeam]} --hbeam {params.setup[hbeam]} \
+  --pdf {params.setup[pdf]} --q2 {params.setup[q2][0]} {params.setup[q2][1]} --y {params.setup[y][0]} {params.setup[y][1]} \
+  --w2 {params.setup[w2]} {params.parameters} --points {params.points} --binning {input.binning} \
+  --output {output} > {log} 2>&1
+"""
+
+
+rule inclusive_cc_dis_plots:
+    """Every histogram of the analysis, the generators overlaid (rivet-mkhtml)."""
+    input:
+        yoda=expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.yoda", CC_GENERATOR=INCLUSIVE_CC_DIS_GENERATORS),
+        plot=f"{INCLUSIVE_CC_DIS_RIVET}/MC_EIC_CCDIS.plot",
+    output:
+        directory("results/inclusive_cc_dis/{CC_SETUP}/plots"),
+    log:
+        "logs/inclusive_cc_dis/{CC_SETUP}/plots.log",
+    params:
+        rivet=INCLUSIVE_CC_DIS_RIVET,
+        inputs=lambda w: " ".join(f"results/inclusive_cc_dis/{w.CC_SETUP}/{g}.yoda:Title={g}" for g in INCLUSIVE_CC_DIS_GENERATORS),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+RIVET_ANALYSIS_PATH=$PWD/{params.rivet} RIVET_PLOT_PATH=$PWD/{params.rivet} rivet-mkhtml -o {output} {params.inputs} > {log} 2>&1
+"""
+
+
+rule inclusive_cc_dis_compare:
+    input:
+        expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.yoda", CC_GENERATOR=INCLUSIVE_CC_DIS_GENERATORS),
+        expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.json", CC_GENERATOR=INCLUSIVE_CC_DIS_GENERATORS),
+        expand("results/inclusive_cc_dis/{{CC_SETUP}}/reference_{CC_REFERENCE}.json", CC_REFERENCE=INCLUSIVE_CC_DIS_GENERATORS + ["common"]),
+        setups=f"{INCLUSIVE_CC_DIS_DIR}/setups.yml",
+        binning=f"{INCLUSIVE_CC_DIS_DIR}/rivet/binning.json",
+        script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/cc_compare.py",
+        nc=f"{INCLUSIVE_DIS_DIR}/scripts/compare.py",
+    output:
+        "results/inclusive_cc_dis/{CC_SETUP}/report.md",
+        "results/inclusive_cc_dis/{CC_SETUP}/tests.json",
+        "results/inclusive_cc_dis/{CC_SETUP}/comparison.json",
+        "results/inclusive_cc_dis/{CC_SETUP}/cross_sections.png",
+    params:
+        generators=" ".join(INCLUSIVE_CC_DIS_GENERATORS),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --setups {input.setups} --setup {wildcards.CC_SETUP} --binning {input.binning} \
+  --results results/inclusive_cc_dis/{wildcards.CC_SETUP} {params.generators}
+"""
+
+
+rule inclusive_cc_dis_versions:
+    output:
+        "results/inclusive_cc_dis/versions.txt",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+{{
+  echo "Pythia: $(pythia8-config --version 2>/dev/null || echo unknown)"
+  echo "Sherpa: $(Sherpa --version 2>&1 | tail -n 1)"
+  echo "Herwig: $(ls -d "$(dirname "$(realpath "$(command -v Herwig)")")/.." | xargs realpath | xargs basename)"
+  echo "LHAPDF: $(lhapdf-config --version)"
+  echo "Reference: benchmarks/inclusive_cc_dis/scripts/cc_reference.py, numpy $(python3 -c 'import numpy; print(numpy.__version__)')"
+  echo "Rivet: $(rivet --version 2>&1 | head -n 1)"
+  head -n 3 /etc/jug_info 2>/dev/null || true
+}} > {output}
+"""
+
+
+rule inclusive_cc_dis_summary:
+    input:
+        lambda w: expand("results/inclusive_cc_dis/{CC_SETUP}/report.md", CC_SETUP=inclusive_cc_dis_selection()),
+        lambda w: expand("results/inclusive_cc_dis/{CC_SETUP}/plots", CC_SETUP=inclusive_cc_dis_selection()),
+        "results/inclusive_cc_dis/versions.txt",
+        definition=f"{INCLUSIVE_CC_DIS_DIR}/benchmark.json",
+        script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/cc_summary.py",
+    output:
+        "results/inclusive_cc_dis/summary.md",
+        "results/inclusive_cc_dis.json",
+    params:
+        setups=lambda w: " ".join(inclusive_cc_dis_selection()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --benchmark {input.definition} --results results/inclusive_cc_dis \
+  --output results/inclusive_cc_dis.json {params.setups}
+"""
+
+
+rule inclusive_cc_dis:
+    """Entry point: every selected setup, summarized in results/inclusive_cc_dis/summary.md."""
+    input:
+        "results/inclusive_cc_dis/summary.md",
+    message:
+        "See results/inclusive_cc_dis/summary.md"
+
+
+rule inclusive_cc_dis_check:
+    """Fail (non-zero exit) unless the benchmark result is pass. The CI collect job runs check.py directly."""
+    input:
+        result="results/inclusive_cc_dis.json",
+        script=f"{INCLUSIVE_DIS_DIR}/scripts/check.py",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: "python3 {input.script} {input.result}"

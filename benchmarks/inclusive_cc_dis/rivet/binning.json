@@ -1,0 +1,4 @@
+{
+ "comment": "binning of MC_EIC_CCDIS.cc: [bins, low, high]; Q2 and x are log10",
+ "histograms": {"Q2": [25, 2.0, 4.5], "x": [30, -3.0, 0.0], "y": [20, 0.0, 1.0]}
+}
