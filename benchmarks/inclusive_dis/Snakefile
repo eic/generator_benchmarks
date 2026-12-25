@@ -243,6 +243,9 @@ create ThePEG::LHAPDF BenchmarkPDF ThePEGLHAPDF.so
 set BenchmarkPDF:PDFName {params.setup[pdf]}
 set BenchmarkPDF:RemnantHandler HadronRemnants
 set /Herwig/Particles/p+:PDF BenchmarkPDF
+# no parton distribution for the electron: with the default (LeptonLeptonPDF) it radiates before
+# the hard process
+set /Herwig/Particles/e-:PDF /Herwig/Partons/NoPDF
 set /Herwig/Partons/EPExtractor:SecondPDF BenchmarkPDF
 set /Herwig/Shower/ShowerHandler:PDFB BenchmarkPDF
 cd /Herwig/MatrixElements/
