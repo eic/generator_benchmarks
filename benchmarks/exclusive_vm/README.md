@@ -11,7 +11,7 @@ For every setup five samples are generated,
 
 | sample | how |
 | --- | --- |
-| `sartre_eA`, `sartre_ep` | Sartre 2.20.1 `sartreMain`, runcard of `eic/SARTREdataset` (`sartre_bsat_eAu_phi_9x100.txt`) |
+| `sartre_eA`, `sartre_ep` | Sartre 2.20.1 of the container, `sartreMain`, runcard of `eic/SARTREdataset` (`sartre_bsat_eAu_phi_9x100.txt`) |
 | `estarlight_eA`, `estarlight_ep` | `e_starlight` of the container, configured as `eic/eSTARLIGHT_MC_samples` (`PROD_MODE = 12`, `QUANTUM_GLAUBER = 1`) |
 | `estarlight_eA_impulse` | `estarlight_eA` with `SELECT_IMPULSE_VM = 1` (no absorption); only its printed cross section is used |
 
@@ -22,7 +22,7 @@ which reproduces the cross section eSTARlight prints and can switch its
 ingredients one at a time.
 
 ```
-setups.yml ─┬─ Sartre (built here, patched) + tables ─ sartre_eA, sartre_ep ───────────────────┐
+setups.yml ─┬─ Sartre (container) + tables ────── sartre_eA, sartre_ep ───────────────────┐
             ├─ e_starlight (container) ─ estarlight_eA, estarlight_ep, estarlight_eA_impulse ──┼─ compare.py ─ report.md, tests.json
             └─ estarlight_model.py (eSTARlight's formulae, switchable) ────────────────────────┘                └─ summary.py ─ summary.md
 ```
@@ -182,8 +182,8 @@ e⁺e⁻ and μ⁺μ⁻ branching ratios, and uses different Q² exponents for 4
 ### 5. Sartre 2.20.1 does not start outside UPC mode
 
 With the ePIC runcard (`UPC = false`) `sartreMain` segfaults at initialization
-in this build (clang, Release). The benchmark patches it; see
-[Local patches](#local-patches).
+(clang, Release). eic-spack's `sartre@2.20.1`, which the container installs,
+carries the fix (`non-upc-nucleus.patch`); see [Sartre](#sartre).
 
 ## Physics of eSTARlight's Glauber calculation in electroproduction
 
@@ -302,25 +302,26 @@ by less than the distance between √F and frozen absorption.
 | leading-twist gluon shadowing at small x falls only logarithmically with Q² and is not in an eikonal of a small pair (nor in the bSat dipole) | more suppression than √F at large Q² and small x_ℙ; between √F and frozen (Frankfurt, Guzey, Strikman, Phys. Rept. 512, 255) |
 | one σ(VN) for all pair sizes; the same F_A(t) at every Q² | shape in t, size of the absorption at the 10 % level |
 
-## Local patches
+## Sartre
 
-Two files in `patches/`. Only the first is applied; every eSTARlight number of
-the benchmark comes from the container's unmodified `e_starlight`, and Sartre's
-tables are used as downloaded.
+Sartre is the container's (`eic_xl`, eic-spack package `sartre`,
+`$SARTRE_DIR`). The benchmark adds two things the installation lacks:
 
-| file | to | applied | changes physics |
-| --- | --- | --- | --- |
-| `sartre-2.20.1-non-upc-nucleus.patch` | Sartre, tag 2.20.1 (`a304470`, also the head of `master`) | yes, by rule `exclusive_vm_sartre_build` | no |
-| `estarlight-939b11a-sqrt-q2-factor.diff` | eSTARlight, commit `939b11a` | **no**: kept for reproducing finding 1 | yes (that is its purpose) |
+| what | why | where |
+| --- | --- | --- |
+| `sartreMain` | Spack installs the library and the table tools (`tableInspector`), not the example programs | rule `exclusive_vm_sartre_main`: `$SARTRE_DIR/examples` compiled against the installed library |
+| amplitude tables | Sartre reads them from `$SARTRE_DIR/tables`, read-only in the container | `sim_output/exclusive_vm/sartre/tables`; `sartreMain` runs with `SARTRE_DIR=sim_output/exclusive_vm/sartre` |
+| Gemini data (`gemini/tbl`, `gemini/tl`) | read from `$SARTRE_DIR/gemini` at start-up, also without nuclear breakup | `sim_output/exclusive_vm/sartre/gemini`: link to the container's |
 
-### `sartre-2.20.1-non-upc-nucleus.patch` (applied)
+### Non-UPC fix (in eic-spack)
 
-* **Problem.** `CrossSection::CrossSection` (`src/CrossSection.cpp`) reads the
-  radius and charge of both nuclei through `mPhotonFlux.nucleusUPC()` and
-  `mPhotonFlux.nucleus()`. `PhotonFlux` creates these two `Nucleus` objects only
-  when `UPC = true` (`src/PhotonFlux.cpp`); otherwise the pointers are
-  uninitialized, and the constructor dereferences them. Undefined behaviour;
-  here a segfault before the first event, in e+p and in e+A.
+* **Problem.** In Sartre 2.20.1 (tag `a304470`), `CrossSection::CrossSection`
+  (`src/CrossSection.cpp`) reads the radius and charge of both nuclei through
+  `mPhotonFlux.nucleusUPC()` and `mPhotonFlux.nucleus()`. `PhotonFlux` creates
+  these two `Nucleus` objects only when `UPC = true` (`src/PhotonFlux.cpp`);
+  otherwise the pointers are uninitialized, and the constructor dereferences
+  them. Undefined behaviour; here a segfault before the first event, in e+p and
+  in e+A.
 * **Change.** 9 lines added, 5 removed, one function: `mBmin`, `mZ1`, `mZ2` are
   set to 0 and filled from the two nuclei inside `if (mSettings->UPC())`.
 
@@ -338,12 +339,20 @@ tables are used as downloaded.
 * **Effect on results.** None. The three members are read only in
   `dsigmadp2dy_FFT`, `FFTAmplitude_k` and `FFTAmplitude_D`, reached only through
   the UPC version of `dsigdtdxp_coherent`. In UPC mode the code is unchanged.
-* **Upstream.** Not reported to the Sartre authors from here; the tag is the
-  current head of `tobiastoll/sartre`.
-* **Removing it.** Once a Sartre release has the fix, set
-  `EXCLUSIVE_VM_SARTRE_VERSION` to it and drop the `patch` line and the `patch`
-  input of `exclusive_vm_sartre_build`. With another tag the patch may not
-  apply, and the build rule then fails at that line.
+* **Where.** `spack_repo/eic/packages/sartre/non-upc-nucleus.patch` of
+  `eic/eic-spack` (PR #1145), applied `when="@2.20.1"`. Formerly applied by this
+  benchmark's own Sartre build. A container whose Sartre lacks it fails in
+  `exclusive_vm_sartre` at start-up.
+
+## Local patches
+
+One file in `patches/`, not applied: every eSTARlight number of the benchmark
+comes from the container's unmodified `e_starlight`, and Sartre's tables are
+used as downloaded.
+
+| file | to | applied | changes physics |
+| --- | --- | --- | --- |
+| `estarlight-939b11a-sqrt-q2-factor.diff` | eSTARlight, commit `939b11a` | **no**: kept for reproducing finding 1 | yes (that is its purpose) |
 
 ### `estarlight-939b11a-sqrt-q2-factor.diff` (not applied)
 
@@ -371,11 +380,11 @@ tables are used as downloaded.
 | Path | Description |
 | --- | --- |
 | `setups.yml` | setups: target, beam energies, meson, Q² and y range, Sartre model and corrections, CI flag |
-| `Snakefile` | Sartre build, table download, generation, comparison and summary rules |
+| `Snakefile` | `sartreMain` build, table download, generation, comparison and summary rules |
 | `config.yml` | GitLab CI jobs |
 | `benchmark.json` | benchmark definition (name, target pass fraction) |
 | `figures/` | sample figures of this README, copied from a run |
-| `patches/` | the Sartre patch the build applies, and an eSTARlight what-if diff that is not applied ([Local patches](#local-patches)) |
+| `patches/` | an eSTARlight what-if diff, not applied ([Local patches](#local-patches)) |
 | `scripts/estarlight_model.py` | reference calculation of eSTARlight's coherent narrow-resonance cross section (numpy) |
 | `scripts/events.py` | readers of `slight.out` and of the `sartreMain` tree; printed cross sections |
 | `scripts/compare.py` | per-setup `report.md`, figures, `comparison.json` and `tests.json` (common_bench test format) |
@@ -406,18 +415,15 @@ snakemake --cores 4 results/exclusive_vm/eAu_phi_9x100/report.md    # one setup
 snakemake --cores 1 exclusive_vm_check                              # non-zero exit unless pass
 ```
 
-inside `eic_xl` (eSTARlight, ROOT, cmake, numpy, matplotlib, uproot). Sartre is
-not in the container: the first run clones the tag from GitHub, patches and
-builds it and downloads the table bundles (2–30 MB each, cached with `--cache`).
-The CI selection, build included, takes about 3 minutes on 4 cores.
+inside `eic_xl` (Sartre, eSTARlight, ROOT, cmake, numpy, matplotlib, uproot).
+The first run compiles `sartreMain` against the container's Sartre and downloads
+the table bundles (2–30 MB each, cached with `--cache`).
 
 | `--config` key | default | meaning |
 | --- | --- | --- |
 | `EXCLUSIVE_VM_SETUPS` | `ci` | `ci`, `all`, or a comma-separated list of setups |
 | `EXCLUSIVE_VM_N_EVENTS` | 100000 | events per sample |
 | `EXCLUSIVE_VM_SEED` | `BENCHMARK_RNG_SEED` | seed of both generators |
-| `EXCLUSIVE_VM_SARTRE_VERSION` | `2.20.1` | Sartre tag (the patch is for this tag) |
-| `EXCLUSIVE_VM_SARTRE_URL` | `https://github.com/tobiastoll/sartre.git` | Sartre repository |
 | `EXCLUSIVE_VM_TABLE_SERVER` | `https://rhig.physics.yale.edu/~ullrich/sartre-tables` | Sartre table server |
 
 ## Outputs
