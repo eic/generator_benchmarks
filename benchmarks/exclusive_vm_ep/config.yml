@@ -1,0 +1,20 @@
+bench:exclusive_vm_ep:
+  extends: .det_benchmark
+  stage: benchmarks
+  timeout: 2 hours
+  script:
+    - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} exclusive_vm_ep
+
+collect_results:exclusive_vm_ep:
+  extends: .det_benchmark
+  stage: collect
+  needs:
+    - ["bench:exclusive_vm_ep"]
+  # The generators differ from each other and from HERA beyond the benchmark's bands (README.md), and
+  # the checks on lAger are errors where the container's lAger does not start; the job shows the
+  # benchmark result without blocking the pipeline
+  allow_failure: true
+  # Reads the benchmark job's results/ artifacts without Snakemake, as collect_results:exclusive_vm
+  script:
+    - cat results/exclusive_vm_ep/summary.md
+    - python3 benchmarks/exclusive_vm/scripts/check.py results/exclusive_vm_ep.json
