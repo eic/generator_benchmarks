@@ -122,8 +122,9 @@ not from the benchmark's samples.
    with `SCALES: VAR{-Abs2(p[0]-p[2])}`, i.e. Q². With that explicit scale the run then produced no
    event within 10 minutes†, so the benchmark keeps the default scale.
 4. **The neutrino is where the hard process puts it**: in at most 1.0 % of the events (Pythia 8) its
-   x is more than 2 % from the recorded one, Q² in at most 0.4 %. The effect the neutral-current
-   benchmark found for the scattered electron in Herwig is that of item 2.
+   x is more than 2 % from the recorded one, Q² in at most 0.4 %. The shift of the scattered
+   electron that the neutral-current benchmark saw in Herwig is the effect of item 2; that benchmark now
+   removes the electron's PDF as well.
 5. **Jacquet–Blondel** from particles within |η| < 4: the fiducial cross section is 0.991 to 0.999 of
    the neutrino's, 97.5 to 99.2 % of the events are in both fiducial ranges, ⟨y_JB/y⟩ is 0.995 to
    0.998 and ⟨Q²_JB/Q²⟩ 0.989 to 0.997. The generators agree on this to 1 %; mean charged
