@@ -1,0 +1,18 @@
+Name: MC_EIC_CCDIS
+Summary: Inclusive charged-current DIS at the EIC
+Status: UNVALIDATED
+Authors:
+ - ePIC generator benchmarks
+Beams: [[e-, p+], [p+, e-], [e+, p+], [p+, e+]]
+Description:
+  'Cross sections of $e p \to \nu X$ against $Q^2$, $x$ and $y$ from the scattered neutrino and from the
+  hadronic final state (Jacquet-Blondel, particles within $|\eta| <$ ETAMAX, no neutrinos), in a fiducial
+  range of $Q^2$, $y$ and $W^2$ set with options, with the hard process the generator records, the quark
+  flavours at the $W$ vertex and a check of four-momentum conservation. Cross sections in pb per bin.'
+Options:
+ - Q2MIN=*
+ - Q2MAX=*
+ - YMIN=*
+ - YMAX=*
+ - W2MIN=*
+ - ETAMAX=*

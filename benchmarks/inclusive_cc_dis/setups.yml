@@ -1,0 +1,33 @@
+# Setups of the inclusive charged-current DIS benchmark: e- p -> nu X (W exchange) at leading order in
+# Pythia 8, Herwig 7 and Sherpa against a reference calculation with the same parton distributions.
+#
+#   ebeam, hbeam   beam energies [GeV]
+#   q2             fiducial range of Q2 [GeV2]; the generators start at 0.5 times its lower edge
+#   y              fiducial range of the inelasticity
+#   w2             lower limit of W2 [GeV2]
+#   eta            Jacquet-Blondel sums run over the particles (no neutrinos) within |eta| < eta
+#   pdf            LHAPDF set (member 0), the same in every generator and in the reference
+#   ci             part of the default (CI) selection
+#
+# Q2, x, y are those of the scattered neutrino, and separately those of the hadronic final state
+# (Rivet analysis MC_EIC_CCDIS). Names: ep_<EBEAM>x<HBEAM>.
+
+ep_10x100:
+  ebeam: 10
+  hbeam: 100
+  q2: [100, 100000]
+  y: [0.01, 0.9]
+  w2: 10
+  eta: 4.0
+  pdf: NNPDF31_nnlo_as_0118_mc
+  ci: true
+
+ep_18x275:
+  ebeam: 18
+  hbeam: 275
+  q2: [100, 100000]
+  y: [0.01, 0.9]
+  w2: 10
+  eta: 4.0
+  pdf: NNPDF31_nnlo_as_0118_mc
+  ci: true

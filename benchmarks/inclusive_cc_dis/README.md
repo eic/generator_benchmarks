@@ -1,0 +1,192 @@
+# Inclusive charged-current DIS benchmark: Pythia 8, Herwig 7 and Sherpa vs a leading-order reference
+
+Compares inclusive charged-current DIS, e⁻ p → ν X by W exchange, of
+[Pythia 8](https://pythia.org), [Herwig 7](https://herwig.hepforge.org) and
+[Sherpa](https://sherpa-team.gitlab.io) at leading order with a reference calculation: the
+quark-parton-model cross section integrated with the same LHAPDF set and each generator's own
+electroweak parameters. It is built on the neutral-current benchmark
+([`inclusive_dis`](../inclusive_dis/README.md)), whose PDF sets, Pythia 8 driver, tolerances and
+report format it uses.
+
+At leading order, with massless quarks, for an electron beam of longitudinal polarisation P,
+
+    d²σ/dx dQ² = (1 − P) · G²/(2π) · (M_W²/(M_W² + Q²))² · [ U + (1 − y)² D̄ ],
+
+    U = Σ_{i=u,c} (|V_id|² + |V_is|² + |V_ib|²) q_i,    D̄ = Σ_{j=d,s,b} (|V_uj|² + |V_cj|²) q̄_j,
+
+which is the PDG form 4πα²/(x y Q²) · η_W · [Y₊ F₂ + Y₋ xF₃] with F₂ = 2x(U + D̄), xF₃ = 2x(U − D̄).
+G is the Fermi constant, or πα/(√2 sin²θ_W M_W²) in a generator that normalises with α and sin²θ_W.
+There is no scattered electron: Q², x, y come from the neutrino (generator level only) or from the
+hadronic final state (Jacquet–Blondel).
+
+```
+setups.yml ─┬─ Pythia 8  (ff2ff(t:W)) ──┐                          ┌─ sample_info.py ─ parameters ─┐
+            ├─ Sherpa    (Amegic, LO) ──┼─ events ─ Rivet MC_EIC_CCDIS ─┐                          │
+            └─ Herwig 7  (MEDISCC, LO) ─┘                               ├─ cc_compare.py ─ report.md, tests.json
+               cc_reference.py (per generator's parameters, and G_F) ───┘       └─ cc_summary.py ─ summary.md
+```
+
+## Samples
+
+| sample | process | normalisation | CKM | settings that differ from the generator's defaults |
+| --- | --- | --- | --- | --- |
+| `pythia8` | `WeakBosonExchange:ff2ff(t:W)`, shower as in Pythia's DIS examples | α(M_Z)/sin²θ_W | full | those of the neutral-current benchmark, but `alphaEMorder = -1` (finding 1) |
+| `sherpa` | `11 93 -> 12 93`, Amegic, default scale | G_F (`EW_SCHEME: Gmu`) | diagonal | no QED radiation, no multiple interactions |
+| `herwig` | `MEDISCC`, angular-ordered shower | G_F (`GMuScheme`) | full | no PDF for the electron beam (finding 2), no upper Q² limit |
+
+All use one LHAPDF set for the proton (`pdf` of the setup) and start at 0.5 times the lower Q² edge of
+the fiducial range. `scripts/sample_info.py` reads each generator's cross section, rejected events and
+electroweak parameters (coupling, M_W, CKM) from its own output; `scripts/cc_reference.py` integrates
+the formula above with these parameters (five flavours, F_L = 0, scale Q², midpoint rule in
+(ln Q², ln y), binned as `rivet/binning.json`), and once with the Fermi constant, the PDG W mass and
+a diagonal CKM matrix ("G_F reference").
+
+## Checks
+
+Per setup and generator, in the fiducial range (Q², y, W² of `setups.yml`), kinematics from the
+scattered neutrino (Rivet analysis `MC_EIC_CCDIS`):
+
+| test | quantity | passes when |
+| --- | --- | --- |
+| `<generator>_cross_section` | fiducial cross section / its reference | within 3 % of 1 |
+| `<generator>_shape` | the same in 5 groups of bins of each of log Q², log x, y: largest deviation | within 5 % of 1 |
+| `<generator>_neutrino_x` | part of the events whose neutrino x is more than 2 % from the parton momentum fraction recorded for the hard process (`GenPdfInfo`) | at most 5 % |
+| `<generator>_neutrino_q2` | part of the events whose neutrino Q² is more than 2 % from the recorded scale squared | at most 1 % |
+| `<generator>_flavour` | parts of the cross section by incoming quark at the W vertex, and the part where the quark changes generation: largest difference from the reference | at most 0.01 |
+| `<generator>_rejected` | part of the hard-process events the generator did not write | at most 1 % |
+| `<generator>_momentum` | part of the cross section in events violating four-momentum conservation (10⁻⁴ √s) | at most 10⁻³ |
+| `reference_convergence` | change of the reference when its grid is halved | at most 10⁻³ |
+
+A check passes when its range is reached within two standard errors. Tolerances shared with the
+neutral-current benchmark are imported from its `compare.py`. Reported without a check: the cross
+section from the recorded hard process, and the Jacquet–Blondel quantities (particles but neutrinos
+within |η| < 4; y = Σ(E − p_z)/2E_e, Q² = p_T²/(1 − y), x = Q²/(s y)).
+
+## Findings
+
+Container `eic_xl:nightly` (Pythia 8.316, Sherpa 3.0.5, Herwig 7.3.0, Rivet 4.1.5),
+NNPDF31_nnlo_as_0118_mc, 100000 events per sample, Q² > 100 GeV², 0.01 < y < 0.9:
+
+| setup | generator | σ fiducial [pb] | its reference [pb] | ratio | ratio to G_F reference | largest deviation in bins | x shifted | Q² shifted | rejected | σ(JB) / σ(ν) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ep_10x100` | Pythia 8 | 4.847 ± 0.018 | 4.859 | 0.998 ± 0.004 | 0.991 | −1.7 % | 0.7 % | 0.4 % | 0 | 0.997 |
+| | Sherpa | 4.709 ± 0.017 | 4.892 | 0.963 ± 0.004 | 0.963 | −7.0 % (x < 0.13) | 0 | 0 | 4.9 % | 0.999 |
+| | Herwig 7 | 4.849 ± 0.018 | 4.892 | 0.991 ± 0.004 | 0.991 | −2.0 % | 0.4 % | 0.3 % | 0.8 % | 0.996 |
+| `ep_18x275` | Pythia 8 | 22.81 ± 0.08 | 22.80 | 1.001 ± 0.003 | 0.994 | +1.4 % | 1.0 % | 0.4 % | 0 | 0.997 |
+| | Sherpa | 16.85 ± 0.06 | 22.95 | 0.734 ± 0.003 | 0.734 | −51.8 % (x > 0.32) | 0 | 0 | 28.1 % | 0.999 |
+| | Herwig 7 | 22.87 ± 0.08 | 22.95 | 0.996 ± 0.003 | 0.996 | −2.2 % | 0.5 % | 0.3 % | 0.5 % | 0.991 |
+
+G_F reference: 4.892 pb (10×100), 22.95 pb (18×275). 36 of 44 checks pass; all 8 failures are
+Sherpa's (`cross_section`, `shape`, `flavour`, `rejected` in both setups), so the benchmark result is
+**fail** until item 3 is resolved.
+
+Numbers marked † are from separate runs of 5000 to 20000 events at 18×275 GeV with Q² > 90 GeV²,
+not from the benchmark's samples.
+
+1. **Pythia 8 normalises the W exchange with α/sin²θ_W, not with G_F**, so `SigmaProcess:alphaEMorder`
+   sets the cross section:
+   - `= 0`, α(0), the neutral-current benchmark's choice: 0.861 ± 0.006† of the G_F reference;
+   - `= 1`, running, Pythia's default: 0.957 ± 0.007†;
+   - `= -1`, α(M_Z), used here: 0.993 of the G_F reference by its parameters
+     (α = 1/127.92, sin²θ_W = 0.2312, M_W = 80.385 GeV), and Pythia reproduces that to 0.2 ± 0.4 %
+     and 0.1 ± 0.3 %, within 2 % in every group of bins.
+
+   Its CKM matrix is not diagonal: the quark changes generation in 5.2 % and 5.1 % of the events
+   (reference 5.2 %). The cross section is unchanged by this to 10⁻⁴ (unitarity; no top).
+2. **Herwig 7: the electron beam radiates before the hard process unless its PDF is removed.**
+   `snippets/EPCollider.in` leaves `e-:PDF` at `LeptonLeptonPDF`. With it, at 18×275 GeV†: the
+   generated cross section is 0.970 ± 0.003 of the G_F reference, flat in Q², x, y of the recorded hard
+   process; the neutrino's x (Q²) is not the hard process's in 14 % (12 %) of the events; the cross
+   section against the neutrino's y runs from 0.86 to 1.08 of the reference. With
+   `set /Herwig/Particles/e-:PDF /Herwig/Partons/NoPDF` (used here; `INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF=default`
+   restores the default) Herwig agrees with the G_F reference to 0.9 ± 0.4 % and 0.4 ± 0.3 %, within
+   2.2 % in bins, and the shifts drop to 0.5 % and 0.3 %. Further:
+   - `ChargedCurrentCut:MaxQ2` is 100 GeV² by default, as for the neutral current; the benchmark lifts it.
+   - In its default `GMuScheme` the coupling is G_F: setting `EW/Sin2ThetaW` or `EW/AlphaEMMZ` does not
+     change the cross section†.
+   - CKM not diagonal: 4.9 % and 5.0 % of the events change generation (reference 5.0 %).
+3. **Sherpa 3.0.5 rejects 28 % of the hard-process events at 18×275 GeV and 4.9 % at 10×100 GeV.** The
+   log reports them as "amplitude failures" after `ShiftMassesDIS: Mass shift could not be
+   completed. Momentum conservation fails by …`, and Sherpa lowers the cross section of the events
+   accordingly (18×275: matrix element 26.87 pb for Q² > 50 GeV², events 19.37 pb). What is left is
+   biased:
+   - no event has a charm quark at the W vertex (c → s and s̄ → c̄ are 7.1 % and 3.4 % of the reference);
+   - the ratio to the reference at 18×275 GeV falls from 0.85 at x ≈ 0.1 to 0.48 at x > 0.32.
+
+   Tried at 18×275 GeV†, rejected fraction: default 28 %; `MASSLESS_PS: [4, 5]` 21 % (charm events
+   then survive in part); `SHOWER: {KIN_SCHEME: 0}` 27 %; `SHOWER_GENERATOR: Dire` 27 %; Comix instead
+   of Amegic 27 % (Comix does terminate for this process); the same √s with symmetric beams 17 %
+   (10 % with `MASSLESS_PS`); e⁺ p → ν̄ X 34 %; the neutral current in the same Q² range 0.1 %.
+   Before the rejection Sherpa's matrix element is right: integrated for Q² > 90 GeV² it is
+   25.299 ± 0.016 pb† against 25.091 pb from the reference (+0.8 %), and 25.100 ± 0.016 pb† (+0.04 %)
+   with `SCALES: VAR{-Abs2(p[0]-p[2])}`, i.e. Q². With that explicit scale the run then produced no
+   event within 10 minutes†, so the benchmark keeps the default scale.
+4. **The neutrino is where the hard process puts it**: in at most 1.0 % of the events (Pythia 8) its
+   x is more than 2 % from the recorded one, Q² in at most 0.4 %. The effect the neutral-current
+   benchmark found for the scattered electron in Herwig is that of item 2.
+5. **Jacquet–Blondel** from particles within |η| < 4: the fiducial cross section is 0.991 to 0.999 of
+   the neutrino's, 97.5 to 99.2 % of the events are in both fiducial ranges, ⟨y_JB/y⟩ is 0.995 to
+   0.998 and ⟨Q²_JB/Q²⟩ 0.989 to 0.997. The generators agree on this to 1 %; mean charged
+   multiplicities at 18×275 GeV are 13.9 (Pythia 8), 14.5 (Herwig 7), 12.7 (Sherpa, biased sample).
+6. **Four-momentum** is conserved in every event of the three generators.
+
+Not established:
+
+- what in `ShiftMassesDIS` fails. The failures do not follow one kinematic boundary and occur for
+  massless quarks too; the rescaling of the outgoing quark at the end of the shift comes out different
+  from 1 in the failing events.
+- which scale Sherpa's default is: it is not Q² (+0.8 % in the integral), though the scale recorded in
+  the events equals Q².
+- why Sherpa does not generate events with an explicit scale.
+
+## Usage
+
+```bash
+snakemake --cores 4 inclusive_cc_dis                                    # both setups, 100000 events
+snakemake --cores 4 results/inclusive_cc_dis/ep_18x275/report.md        # one setup
+snakemake --cores 1 inclusive_cc_dis_check                              # non-zero exit unless all checks pass
+```
+
+| option (`--config`) | default | meaning |
+| --- | --- | --- |
+| `INCLUSIVE_CC_DIS_SETUPS` | `ci` | `ci`, `all`, or a comma-separated list of setups |
+| `INCLUSIVE_CC_DIS_N_EVENTS` | 100000 | events per sample |
+| `INCLUSIVE_CC_DIS_SEED` | `BENCHMARK_RNG_SEED` or 1 | random seed |
+| `INCLUSIVE_CC_DIS_REFERENCE_POINTS` | 1000 | grid points per dimension of the reference |
+| `INCLUSIVE_CC_DIS_PYTHIA8_ALPHAEM` | -1 | `SigmaProcess:alphaEMorder`: -1 α(M_Z), 0 α(0), 1 running (finding 1) |
+| `INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF` | `none` | `default` keeps Herwig's PDF for the electron beam (finding 2) |
+
+A full run takes 7 minutes on 4 cores. The top-level `Snakefile` has to include the neutral-current
+benchmark's Snakefile before this one.
+
+## Outputs
+
+| file | content |
+| --- | --- |
+| `results/inclusive_cc_dis/summary.md` | all setups and generators on one page |
+| `results/inclusive_cc_dis.json` | benchmark result (collect_tests format) |
+| `results/inclusive_cc_dis/<setup>/report.md` | parameters, numbers, flavours, Jacquet–Blondel, ratios in groups of bins, checks |
+| `results/inclusive_cc_dis/<setup>/cross_sections.png` | cross section against Q², x, y with ratios to the reference (neutrino and JB) |
+| `results/inclusive_cc_dis/<setup>/plots/` | every histogram of the analysis (rivet-mkhtml) |
+| `results/inclusive_cc_dis/<setup>/<generator>.yoda`, `<generator>.json`, `reference_<generator>.json`, `reference_common.json` | the inputs of the comparison |
+
+![ep_18x275](figures/ep_18x275_cross_sections.png)
+
+![ep_10x100](figures/ep_10x100_cross_sections.png)
+
+## Not covered
+
+- Polarised beams: the reference has the factor (1 − P); no generator was run with a polarised
+  electron beam.
+- Positrons: e⁺ p → ν̄ X was run once in Sherpa (finding 3) and is not in the reference.
+- Higher orders, F_L, heavy-quark masses (charm threshold in s̄ → c̄), target-mass corrections and
+  electroweak or QED radiative corrections: the reference is the massless leading-order
+  quark-parton model.
+- DJANGOH, which has the charged current with radiative corrections, is not in the container yet
+  (eic/containers#675).
+- HERA data: Rivet has one charged-current analysis, `ZEUS_2008_I780108` (multi-jet cross sections),
+  at HERA energies; it was not run.
+- A detector: the Jacquet–Blondel numbers are for ideal particles within |η| < 4, without thresholds
+  or resolution.
+- Other beam energies than 10×100 and 18×275 GeV: at 5×41 GeV, s is 820 GeV² and little is left
+  above Q² = 100 GeV².

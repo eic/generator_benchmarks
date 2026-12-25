@@ -1,0 +1,6 @@
+{
+  "name": "inclusive_cc_dis",
+  "title": "Inclusive charged-current DIS: Pythia 8, Herwig 7 and Sherpa vs reference",
+  "description": "Leading-order e- p -> nu X of Pythia 8, Herwig 7 and Sherpa with one LHAPDF set through one Rivet analysis, against the quark-parton-model cross section integrated with the same set and each generator's electroweak parameters: fiducial cross section, its dependence on Q2, x and y from the scattered neutrino and from the hadronic final state (Jacquet-Blondel), the neutrino's x and Q2 against the hard process each generator records, the flavours at the W vertex, rejected events and four-momentum conservation",
+  "target": "1.0"
+}
