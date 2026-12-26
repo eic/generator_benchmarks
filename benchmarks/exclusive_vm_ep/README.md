@@ -11,9 +11,15 @@ This is a separate benchmark from [`exclusive_vm`](../exclusive_vm) (e+A,
 Sartre against eSTARlight): nothing in that directory is changed, so its setups,
 results and checks stay as they are. It reuses that benchmark's reference
 calculation of eSTARlight (`estarlight_model.py`, by import), its `check.py`,
-and its rules for `sartreMain` and the Sartre tables (`use rule … as …` with
-this benchmark's own output files: the CI jobs of the two benchmarks share
-`sim_output/` and must not write the same files).
+and its rule for `sartreMain` (`use rule … as …` with this benchmark's own
+output files: the CI jobs of the two benchmarks share `sim_output/` and must not
+write the same files).
+
+Sartre's e+p tables (bSat KMW) are the container's where it has them
+(`$SARTRE_DIR/tables`, `sartre +tables`): φ and J/ψ in `eic_xl` since
+eic/containers#678. The ρ tables are not installed there and are downloaded from
+the Sartre table server (`EXCLUSIVE_VM_EP_TABLE_SERVER`), as is any set an older
+container lacks. `versions.txt` lists the source of each set.
 
 ```
 setups.yml ─┬─ e_starlight (container) ────────────── estarlight ─────────┐

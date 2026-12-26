@@ -4,9 +4,9 @@
 # unfolded to sigma(gamma* p -> V p) with one photon flux and compared with the other generators and
 # with H1 and ZEUS measurements (hera.yml).
 #
-# eSTARlight, Sartre and lAger come with the container (eic_xl). Sartre's sartreMain and its amplitude
-# tables come from the rules of benchmarks/exclusive_vm, inherited with this benchmark's own
-# output files. A container whose lAger does not start (3.7.0
+# eSTARlight, Sartre and lAger come with the container (eic_xl), Sartre with its phi and J/psi amplitude
+# tables; the rho tables, which eic_xl does not install, are downloaded. sartreMain comes from the rule of
+# benchmarks/exclusive_vm, inherited with this benchmark's own output files. A container whose lAger does not start (3.7.0
 # without the fixes of eic-spack#1167 and #1168) gives lAger samples marked unavailable and checks with
 # result "error"; --config EXCLUSIVE_VM_EP_LAGER=build compiles the fixed lAger instead.
 #
@@ -41,6 +41,8 @@ EXCLUSIVE_VM_EP_SARTRE = {  # dipole model, parameter set, corrections
     "sartre": {"model": "bSat", "parameter_set": "KMW", "corrections": "true", "max_lambda": 0.4},
     "sartre_nocorr": {"model": "bSat", "parameter_set": "KMW", "corrections": "false", "max_lambda": 0.4},
 }
+# source of the table sets the container's Sartre does not have
+EXCLUSIVE_VM_EP_TABLE_SERVER = config.get("EXCLUSIVE_VM_EP_TABLE_SERVER", "https://rhig.physics.yale.edu/~ullrich/sartre-tables")
 EXCLUSIVE_VM_EP_SARTRE_Q2MIN = 0.001   # lower edge of Sartre's e+p tables [GeV^2]
 
 
@@ -74,6 +76,7 @@ def exclusive_vm_ep_samples(wildcards):
 wildcard_constraints:
     EPSETUP="|".join(re.escape(k) for k in EXCLUSIVE_VM_EP_SETUPS),
     EPSARTRE="|".join(EXCLUSIVE_VM_EP_SARTRE),
+    EPTABLES=r"[A-Za-z]+-[a-z]+-[A-Z]+",
 
 
 rule exclusive_vm_ep_estarlight:
@@ -127,9 +130,9 @@ cp {log} {output.log}
 """
 
 
-# Sartre: the rules of benchmarks/exclusive_vm with this benchmark's own files. The two benchmarks run as
-# separate CI jobs that share sim_output/ (bin/mkdir_local_data_link), so they must not write the same
-# sartreMain and tables.
+# Sartre: sartreMain by the rule of benchmarks/exclusive_vm with this benchmark's own files. The two
+# benchmarks run as separate CI jobs that share sim_output/ (bin/mkdir_local_data_link), so they must not
+# write the same sartreMain.
 EXCLUSIVE_VM_EP_SARTRE_DIR = "sim_output/exclusive_vm_ep/sartre"
 
 
@@ -143,26 +146,52 @@ use rule exclusive_vm_sartre_main as exclusive_vm_ep_sartre_main with:
         sartre=EXCLUSIVE_VM_EP_SARTRE_DIR,
 
 
-use rule exclusive_vm_sartre_fetch_tables as exclusive_vm_ep_sartre_fetch_tables with:
+rule exclusive_vm_ep_sartre_tables:
+    """The SARTRE_DIR a sample runs with: the container's gemini/, and the proton tables of one dipole
+    model, meson and parameter set. These are the container's where it has them ($SARTRE_DIR/tables,
+    sartre +tables), otherwise they are downloaded from the Sartre table server. SOURCE says which."""
     output:
-        "sim_output/exclusive_vm_ep/sartre_tables/{TABLESET}.tar.gz",
-
-
-use rule exclusive_vm_sartre_install_tables as exclusive_vm_ep_sartre_install_tables with:
-    input:
-        tarball="sim_output/exclusive_vm_ep/sartre_tables/{TABLESET}.tar.gz",
-    output:
-        touch(f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables/{{TABLESET}}.installed"),
+        directory(f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables_{{EPTABLES}}"),
+    log:
+        "logs/exclusive_vm_ep/sartre_tables_{EPTABLES}.log",
     params:
-        tables=f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables",
+        server=EXCLUSIVE_VM_EP_TABLE_SERVER,
+        model=lambda w: w.EPTABLES.split("-")[0],
+        particle=lambda w: w.EPTABLES.split("-")[1],
+        parameter_set=lambda w: w.EPTABLES.split("-")[2],
+        pid=lambda w: EXCLUSIVE_VM_EP_MESON[w.EPTABLES.split("-")[1]]["pid"],
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+exec > {log} 2>&1
+set=1/{params.model}/{params.pid}   # <A>/<model>/<pid>, as Sartre looks them up
+mkdir -p {output}
+ln -s ${{SARTRE_DIR:?}}/gemini {output}/gemini
+if ls $SARTRE_DIR/tables/$set/*-{params.parameter_set}-*.root; then
+  ln -s $SARTRE_DIR/tables {output}/tables
+  echo "container" > {output}/SOURCE
+else
+  echo "not in $SARTRE_DIR/tables, downloading from {params.server}"
+  archive=$(curl -fsSL --retry 3 {params.server}/tableIndex.csv | tr -d '\\r' | awk -F, \
+    -v model={params.model} -v particle={params.particle} -v pset={params.parameter_set} \
+    '$1 == "ep" && $2 == model && $3 == particle && $4 == pset && tolower($5) == "false" {{ print $NF }}')
+  if [ -z "$archive" ]; then
+    echo "no non-UPC e+p table bundle {wildcards.EPTABLES} in {params.server}/tableIndex.csv"
+    exit 1
+  fi
+  mkdir {output}/tables
+  curl -fsSL --retry 3 {params.server}/$archive | tar xz -C {output}/tables
+  ls {output}/tables/$set/*-{params.parameter_set}-*.root
+  echo "{params.server}/$archive" > {output}/SOURCE
+fi
+"""
 
 
 rule exclusive_vm_ep_sartre:
-    """Sartre e+p with sartreMain and the proton tables of benchmarks/exclusive_vm."""
+    """Sartre e+p with sartreMain and the proton tables of exclusive_vm_ep_sartre_tables."""
     input:
         main=f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/bin/sartreMain",
-        tables=lambda w: (f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables/ep-{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['model']}-"
-                          f"{EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]['meson']}-{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['parameter_set']}.installed"),
+        tables=lambda w: (f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables_{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['model']}-"
+                          f"{EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]['meson']}-{EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]['parameter_set']}"),
     output:
         root="sim_output/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}/sartre.root",
         log="sim_output/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}/sartre.log",
@@ -170,7 +199,6 @@ rule exclusive_vm_ep_sartre:
     log:
         "logs/exclusive_vm_ep/{EPSETUP}/{EPSARTRE}.log",
     params:
-        sartre=EXCLUSIVE_VM_EP_SARTRE_DIR,
         ebeam=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["ebeam"],
         hbeam=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["hbeam"],
         model=lambda w: EXCLUSIVE_VM_EP_SARTRE[w.EPSARTRE]["model"],
@@ -213,7 +241,7 @@ maxNuclearExcitationEnergy = 3.0
 applyPhotonFlux = true
 seed = {params.seed}
 EOF
-SARTRE_DIR=$PWD/{params.sartre} {input.main} {output.runcard} {output.root} > {log} 2>&1
+SARTRE_DIR=$PWD/{input.tables} {input.main} {output.runcard} {output.root} > {log} 2>&1
 cp {log} {output.log}
 """
 
@@ -348,7 +376,7 @@ rule exclusive_vm_ep_versions:
     output:
         "results/exclusive_vm_ep/versions.txt",
     params:
-        server=EXCLUSIVE_VM_TABLE_SERVER,
+        sartre=EXCLUSIVE_VM_EP_SARTRE_DIR,
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 estarlight=$( (cd $(mktemp -d) && e_starlight 2>&1 || true) | grep -o 'spack-stage-estarlight-[0-9.]*[0-9]' | head -n 1 || true)
@@ -356,7 +384,12 @@ sartre=$(cat sim_output/exclusive_vm_ep/*/sartre/sartre.log 2> /dev/null | grep 
 lager=$(cat sim_output/exclusive_vm_ep/*/lager/version.txt 2> /dev/null | sort -u | head -n 1 || true)
 {{
   echo "eSTARlight: ${{estarlight#spack-stage-estarlight-}} ($(command -v e_starlight))"
-  echo "Sartre: ${{sartre#Sartre, Version }} ($(readlink -f ${{SARTRE_DIR:?}})), tables from {params.server}"
+  echo "Sartre: ${{sartre#Sartre, Version }} ($(readlink -f ${{SARTRE_DIR:?}}))"
+  for source in {params.sartre}/tables_*/SOURCE; do
+    [ -e "$source" ] || continue
+    dir=$(dirname $source)
+    echo "  tables ep-${{dir##*/tables_}}: $(cat $source)"
+  done
   echo "lAger: ${{lager:-$(sort -u sim_output/exclusive_vm_ep/*/lager/status.txt 2> /dev/null | head -n 1)}}"
   head -n 3 /etc/jug_info 2>/dev/null || true
 }} > {output}
