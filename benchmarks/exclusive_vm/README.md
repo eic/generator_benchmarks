@@ -305,13 +305,15 @@ by less than the distance between √F and frozen absorption.
 ## Sartre
 
 Sartre is the container's (`eic_xl`, eic-spack package `sartre`,
-`$SARTRE_DIR`). The benchmark adds two things the installation lacks:
+`$SARTRE_DIR`), and so are its amplitude tables (variant `+tables`, package
+`sartre-tables`), which Sartre reads from `$SARTRE_DIR/tables/<A>/<model>/<pid>`.
+The container installs p and Au, bSat and bNonSat, φ and J/ψ, parameter set KMW
+(eic/containers#678); a container without the tables a setup needs stops the
+Sartre rule with a message. The benchmark adds one thing the installation lacks:
 
 | what | why | where |
 | --- | --- | --- |
 | `sartreMain` | Spack installs the library and the table tools (`tableInspector`), not the example programs | rule `exclusive_vm_sartre_main`: `$SARTRE_DIR/examples` compiled against the installed library |
-| amplitude tables | Sartre reads them from `$SARTRE_DIR/tables`, read-only in the container | `sim_output/exclusive_vm/sartre/tables`; `sartreMain` runs with `SARTRE_DIR=sim_output/exclusive_vm/sartre` |
-| Gemini data (`gemini/tbl`, `gemini/tl`) | read from `$SARTRE_DIR/gemini` at start-up, also without nuclear breakup | `sim_output/exclusive_vm/sartre/gemini`: link to the container's |
 
 ### Non-UPC fix (in eic-spack)
 
@@ -348,7 +350,7 @@ Sartre is the container's (`eic_xl`, eic-spack package `sartre`,
 
 One file in `patches/`, not applied: every eSTARlight number of the benchmark
 comes from the container's unmodified `e_starlight`, and Sartre's tables are
-used as downloaded.
+used as published.
 
 | file | to | applied | changes physics |
 | --- | --- | --- | --- |
@@ -380,7 +382,7 @@ used as downloaded.
 | Path | Description |
 | --- | --- |
 | `setups.yml` | setups: target, beam energies, meson, Q² and y range, Sartre model and corrections, CI flag |
-| `Snakefile` | `sartreMain` build, table download, generation, comparison and summary rules |
+| `Snakefile` | `sartreMain` build, generation, comparison and summary rules |
 | `config.yml` | GitLab CI jobs |
 | `benchmark.json` | benchmark definition (name, target pass fraction) |
 | `figures/` | sample figures of this README, copied from a run |
@@ -403,8 +405,10 @@ used as downloaded.
 | `eAu_jpsi_10x100` | e+Au → J/ψ, 10×100 | 1–10 | bSat KMW, real-amplitude correction only | yes | 0.94 (0.74 → 2.1 with Q²) |
 | `eAu_jpsi_10x100_lowQ2` | | 0.01–1 | the same | | 0.59 |
 
-A new setup needs a table bundle on the Sartre table server for its nucleus,
-model, meson and parameter set (`tableIndex.csv`: p, Au, Pb, Ca).
+A new setup needs the tables of its nucleus, model, meson and parameter set in the
+container: variant `tables` of `sartre-tables` in eic/containers
+(`spack-environment/packages.yaml`), which selects from the archives of the Sartre
+table server (p, Au, Pb, Ca).
 
 ## Running
 
@@ -416,15 +420,14 @@ snakemake --cores 1 exclusive_vm_check                              # non-zero e
 ```
 
 inside `eic_xl` (Sartre, eSTARlight, ROOT, cmake, numpy, matplotlib, uproot).
-The first run compiles `sartreMain` against the container's Sartre and downloads
-the table bundles (2–30 MB each, cached with `--cache`).
+The first run compiles `sartreMain` against the container's Sartre. Nothing is
+downloaded.
 
 | `--config` key | default | meaning |
 | --- | --- | --- |
 | `EXCLUSIVE_VM_SETUPS` | `ci` | `ci`, `all`, or a comma-separated list of setups |
 | `EXCLUSIVE_VM_N_EVENTS` | 100000 | events per sample |
 | `EXCLUSIVE_VM_SEED` | `BENCHMARK_RNG_SEED` | seed of both generators |
-| `EXCLUSIVE_VM_TABLE_SERVER` | `https://rhig.physics.yale.edu/~ullrich/sartre-tables` | Sartre table server |
 
 ## Outputs
 
