@@ -1,0 +1,20 @@
+! Pythia8 neutral-current DIS: the settings of the ePIC simulation campaigns
+! (eicSimuBeamEffects, Pythia8/steerFiles/dis_eicBeam_*), without beam effects.
+! Beams, PhaseSpace:Q2Min, number of events and seed are appended per sample.
+
+WeakBosonExchange:ff2ff(t:gmZ) = on
+PDF:pset = 2
+PDF:lepton = off
+SpaceShower:dipoleRecoil = on
+SpaceShower:pTmaxMatch = 2
+TimeShower:QEDshowerByL = off
+PhaseSpace:mHatMin = 0.0
+PhaseSpace:pTHatMinDiverge = force 0.01
+PartonLevel:MPI = off
+
+Main:timesAllowErrors = 1000
+Init:showChangedParticleData = off
+Next:numberCount = 0
+Next:numberShowInfo = 0
+Next:numberShowProcess = 0
+Next:numberShowEvent = 0

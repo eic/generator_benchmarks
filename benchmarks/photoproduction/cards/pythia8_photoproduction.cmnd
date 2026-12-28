@@ -1,0 +1,23 @@
+! Pythia8 photoproduction in ep: quasi-real photons from the lepton (equivalent photon approximation).
+! Beams, Photon:Q2max, Photon:Wmin, Photon:Wmax, number of events and seed are appended per sample.
+
+! Photon flux from the lepton (beam B); resolved and direct photons mixed
+PDF:beamB2gamma = on
+Photon:ProcessType = 0
+
+! Resolved photons: total cross section as elastic + diffractive + non-diffractive (VMD-like)
+SoftQCD:all = on
+! Direct photons: gamma g -> q qbar and gamma q -> q g. They are not part of SoftQCD and diverge at
+! low pT, where the same configurations are in the resolved (anomalous) photon: hence the cut
+PhotonParton:all = on
+PhaseSpace:pTHatMin = 1.5
+
+! Multiparton interactions: the value recommended for gamma p in the Pythia8 manual (Photoproduction)
+MultipartonInteractions:pT0Ref = 3.0
+
+Main:timesAllowErrors = 1000
+Init:showChangedParticleData = off
+Next:numberCount = 0
+Next:numberShowInfo = 0
+Next:numberShowProcess = 0
+Next:numberShowEvent = 0

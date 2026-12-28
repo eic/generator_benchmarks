@@ -1,0 +1,32 @@
+# Sherpa: hard photoproduction at leading order, resolved photon (parton parton -> 2 jets), as in
+# Sherpa's Examples/Photoproduction/HERA (Hoeche, Krauss, Meinzinger, EPJC 84 (2024) 178) without the
+# NLO matching. The photon comes from the equivalent-photon spectrum of the lepton (Q2 = 0 in the
+# event), its partons from the SaS1M photon PDF; multiple interactions are on.
+#
+# This is not a minimum-bias sample: the matrix element needs two jets of PTMin. The total cross
+# section and soft particle production are not described; charged particles above about PTMin are.
+# The direct photon (sherpa_photoproduction_direct.yaml) is a separate run, added to this one.
+#
+# Beams, EPA:Q2Max, the number of events, the seed and the output are appended by
+# scripts/sherpa_hepmc.py, which also selects the range of y (Sherpa 3.0 has no cut on the photon energy).
+
+BEAM_SPECTRA: [EPA, Monochromatic]
+PDF_LIBRARY: [SASGSherpa, NNPDFSherpa]
+PDF_SET: [SAS1M, NNPDF31_nnlo_as_0118_mc]
+MPI_PDF_LIBRARY: [SASGSherpa, NNPDFSherpa]
+MPI_PDF_SET: [SAS1M, NNPDF31_nnlo_as_0118_mc]
+
+# Sherpa's own alpha_s running (its NNPDF interface has none), with the value and order of the PDF,
+# as in Sherpa's photoproduction examples
+ALPHAS(MZ): 0.118
+ORDER_ALPHAS: 2
+ALPHAS: {USE_PDF: 0}
+
+ME_GENERATORS: [Comix]
+
+SELECTORS:
+  - NJetFinder: {N: 2, PTMin: 2.0, R: 1.0, Exp: 1}
+
+PROCESSES:
+  - 93 93 -> 93 93:
+      Order: {QCD: 2, EW: 0}

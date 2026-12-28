@@ -1,0 +1,80 @@
+# Generator configurations of the photoproduction benchmark, in the order of the figures' colors.
+#
+#   title      name in figures and tables
+#   program    pythia6 (pythia6-eic with a steering card), pythia8 (scripts/pythia8_hepmc.cc) or
+#              sherpa (the Sherpa on PATH, scripts/sherpa_hepmc.py)
+#   card       pythia6: the steering card in cards/
+#   cards      pythia8: the steering file in cards/ for each process of setups.yml
+#              sherpa: the run cards for each process; one run per card, the cross sections are added
+#   samples    the samples of setups.yml that the configuration provides (default: all); the report
+#              leaves it out of the quantities that need another sample
+#   events     relative number of events by process (default 1)
+#   q2_min     the configuration has no cross section below this Q2 [GeV^2]: not compared there
+#   set        settings appended to the steering (pythia6: PYGIVE strings; pythia8: settings lines)
+#   like       a variant of that configuration: it differs in the processes listed under 'processes';
+#              the samples of the other processes are shared and not generated again
+#   default    part of the default selection (PHOTOPRODUCTION_GENERATORS)
+
+pythia6:
+  title: Pythia6 (ESR card)
+  program: pythia6
+  # PYTHIA-RAD-CORR 1.3.0, STEER-FILES-SIDIS-epESR/input.9x130_q2_0to1_001.data_noradcor.eic:
+  # the EIC tune, gamma*p mixture MSTP(14) = 30, no radiative corrections
+  card: pythia6_eic.card
+  default: true
+
+pythia8:
+  title: Pythia8 (ePIC settings)
+  program: pythia8
+  cards:
+    photoproduction: pythia8_photoproduction.cmnd
+    dis: pythia8_dis.cmnd
+  default: true
+
+# Pythia8 takes the factorization scale of a 2 -> 2 process as pT^2, which for DIS is Q^2 (1 - y);
+# option 6 is Q^2 (-tHat), "a common choice for lepton-hadron scattering" (Pythia8 manual)
+pythia8_q2:
+  title: Pythia8, DIS at scale Q²
+  program: pythia8
+  like: pythia8
+  processes: [dis]
+  set:
+    - SigmaProcess:factorScale2 = 6
+    - SigmaProcess:renormScale2 = 6
+  default: true
+
+# The EIC tune has MSTP(19) = 1: the DIS process (ISUB 99) keeps a finite cross section at Q2 -> 0,
+# on top of the resolved and direct photon. Pythia's default, 4, removes that overlap.
+pythia6_dis4:
+  title: Pythia6, MSTP(19) = 4
+  program: pythia6
+  like: pythia6
+  processes: [photoproduction, dis]
+  card: pythia6_eic.card
+  set:
+    - MSTP(19)=4
+  default: false
+
+# Sherpa 3 as a third, independent generator, where it has something to say:
+#   dis              e q -> e q at leading order with the parton shower
+#   photoproduction  hard photoproduction only (two jets above 2 GeV; direct and resolved photon): the
+#                    charged particles at high pT of the tagged sample. Needs Sherpa's internal photon PDFs.
+# It has no sample of all photoproduction events (lowq2): in Sherpa 3.0.0 minimum-bias photoproduction
+# (EVENT_TYPE: MinimumBias with an EPA beam) does not get past the first event.
+# Samples that the installed Sherpa cannot provide are left out of the report, with the reason.
+sherpa:
+  title: Sherpa (LO)
+  program: sherpa
+  cards:
+    photoproduction: [sherpa_photoproduction_resolved.yaml, sherpa_photoproduction_direct.yaml]
+    dis: [sherpa_dis.yaml]
+  samples: [tagged, dis]
+  # Sherpa's PDFs are zero below the lower limit of the set, Q = 1.65 GeV for NNPDF31_nnlo_as_0118_mc:
+  # no DIS cross section below this Q2 [GeV^2], and no comparison there
+  q2_min: 2.7225
+  not_provided: Sherpa has no minimum-bias photoproduction that runs (3.0.0); hard processes only
+  # the resolved photon with multiple interactions is slow (about 40 events/s), and about a third of
+  # the events are in the range of y of the tagged sample
+  events:
+    photoproduction: 0.2
+  default: true

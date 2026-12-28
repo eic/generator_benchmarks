@@ -1,0 +1,23 @@
+Name: MC_EIC_LOWQ2
+Summary: Inclusive ep cross sections and hadron spectra from photoproduction to DIS
+Status: UNVALIDATED
+Reentrant: true
+Authors:
+ - EIC generator benchmarks
+RunInfo: ep collisions at any energy, with the scattered lepton in the event record. Any Q2.
+Beams: [[p+, e-], [p+, e+], [e-, p+], [e+, p+]]
+Options:
+ - YMIN=*
+ - YMAX=*
+ - WMIN=*
+ - Q2CUT=*
+ - Q2REAL=*
+Description:
+  'Generator-level observables for comparing event generators at low $Q^2$ in ep collisions.
+  Cross section against $\log_{10} Q^2$ and against $\log_{10} y$ (for $Q^2$ below Q2REAL, from
+  which $\sigma(\gamma p)$ follows after dividing by the photon flux), in total and by subprocess class.
+  Laboratory-frame spectra of charged hadrons, $\pi^-$, photons and the scattered lepton in three
+  pseudorapidity regions ($-3.5 < \eta < -1.7$, $-1.7 < \eta < 1.3$, $1.3 < \eta < 3.5$, hadron beam
+  along $+z$), separately for $Q^2$ below and above Q2CUT. Events are selected with
+  YMIN $< y <$ YMAX and $W >$ WMIN. All histograms are cross sections in nb.'
+Keywords: [DIS, photoproduction, electron-proton]
