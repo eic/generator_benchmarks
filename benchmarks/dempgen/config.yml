@@ -1,0 +1,20 @@
+bench:dempgen:
+  extends: .det_benchmark
+  stage: benchmarks
+  timeout: 1 hours
+  script:
+    - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} dempgen
+
+collect_results:dempgen:
+  extends: .det_benchmark
+  stage: collect
+  needs:
+    - ["bench:dempgen"]
+  # DEMPgen 1.2.4 fails the checks of its event weights (README.md); the job shows the benchmark
+  # result without blocking the pipeline
+  allow_failure: true
+  # Reads the benchmark job's results/ artifacts without Snakemake: in a fresh checkout the scripts are
+  # newer than results/, and Snakemake would rerun the whole benchmark here on one core.
+  script:
+    - cat results/dempgen/summary.md
+    - python3 benchmarks/dempgen/scripts/check.py results/dempgen.json
