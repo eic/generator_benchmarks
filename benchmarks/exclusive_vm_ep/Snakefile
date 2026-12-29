@@ -4,11 +4,11 @@
 # unfolded to sigma(gamma* p -> V p) with one photon flux and compared with the other generators and
 # with H1 and ZEUS measurements (hera.yml).
 #
-# eSTARlight, Sartre and lAger come with the container (eic_xl), Sartre with its phi and J/psi amplitude
-# tables; the rho tables, which eic_xl does not install, are downloaded. sartreMain comes from the rule of
-# benchmarks/exclusive_vm, inherited with this benchmark's own output files. A container whose lAger does not start (3.7.0
-# without the fixes of eic-spack#1167 and #1168) gives lAger samples marked unavailable and checks with
-# result "error"; --config EXCLUSIVE_VM_EP_LAGER=build compiles the fixed lAger instead.
+# eSTARlight, Sartre with its e+p amplitude tables (rho, phi, J/psi) and lAger come with the container
+# (eic_xl); nothing is downloaded or installed. sartreMain comes from the rule of benchmarks/exclusive_vm,
+# inherited with this benchmark's own output files. A container without one of the table sets stops the
+# benchmark with a message. A container whose lAger does not start (3.7.0 without the fixes of
+# eic-spack#1167 and #1168) gives lAger samples marked unavailable and checks with result "error".
 #
 #   snakemake --cores 4 exclusive_vm_ep                                      CI selection, 100000 events
 #   snakemake --cores 8 exclusive_vm_ep --config EXCLUSIVE_VM_EP_SETUPS=all
@@ -26,10 +26,6 @@ EXCLUSIVE_VM_EP_SCRIPTS = ([f"{EXCLUSIVE_VM_EP_DIR}/scripts/{name}.py" for name 
 
 EXCLUSIVE_VM_EP_N_EVENTS = int(config.get("EXCLUSIVE_VM_EP_N_EVENTS", 100000))
 EXCLUSIVE_VM_EP_SEED = int(config.get("EXCLUSIVE_VM_EP_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
-EXCLUSIVE_VM_EP_LAGER = str(config.get("EXCLUSIVE_VM_EP_LAGER", "container"))   # container or build
-EXCLUSIVE_VM_EP_LAGER_BUILD = "sim_output/exclusive_vm_ep/lager"
-# eic-spack commit with the lAger fixes (#1167, #1168): patches and Find modules of the build
-EXCLUSIVE_VM_EP_EIC_SPACK = config.get("EXCLUSIVE_VM_EP_EIC_SPACK", "72eb31ce4a77ce9ccc229d261024216d5dd031fb")
 
 EXCLUSIVE_VM_EP_MESON = {  # PDG id, decay daughter (Sartre userInt; eSTARlight and lAger decay as configured), Sartre table name
     "rho": {"pid": 113, "daughter": 211, "lager": None},
@@ -41,8 +37,6 @@ EXCLUSIVE_VM_EP_SARTRE = {  # dipole model, parameter set, corrections
     "sartre": {"model": "bSat", "parameter_set": "KMW", "corrections": "true", "max_lambda": 0.4},
     "sartre_nocorr": {"model": "bSat", "parameter_set": "KMW", "corrections": "false", "max_lambda": 0.4},
 }
-# source of the table sets the container's Sartre does not have
-EXCLUSIVE_VM_EP_TABLE_SERVER = config.get("EXCLUSIVE_VM_EP_TABLE_SERVER", "https://rhig.physics.yale.edu/~ullrich/sartre-tables")
 EXCLUSIVE_VM_EP_SARTRE_Q2MIN = 0.001   # lower edge of Sartre's e+p tables [GeV^2]
 
 
@@ -147,42 +141,27 @@ use rule exclusive_vm_sartre_main as exclusive_vm_ep_sartre_main with:
 
 
 rule exclusive_vm_ep_sartre_tables:
-    """The SARTRE_DIR a sample runs with: the container's gemini/, and the proton tables of one dipole
-    model, meson and parameter set. These are the container's where it has them ($SARTRE_DIR/tables,
-    sartre +tables), otherwise they are downloaded from the Sartre table server. SOURCE says which."""
+    """The SARTRE_DIR a sample runs with: the container's gemini/ and tables/ ($SARTRE_DIR, sartre +tables),
+    after checking that the container has the proton tables of the dipole model, meson and parameter set."""
     output:
         directory(f"{EXCLUSIVE_VM_EP_SARTRE_DIR}/tables_{{EPTABLES}}"),
     log:
         "logs/exclusive_vm_ep/sartre_tables_{EPTABLES}.log",
     params:
-        server=EXCLUSIVE_VM_EP_TABLE_SERVER,
         model=lambda w: w.EPTABLES.split("-")[0],
-        particle=lambda w: w.EPTABLES.split("-")[1],
         parameter_set=lambda w: w.EPTABLES.split("-")[2],
         pid=lambda w: EXCLUSIVE_VM_EP_MESON[w.EPTABLES.split("-")[1]]["pid"],
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
-exec > {log} 2>&1
+exec > >(tee {log}) 2>&1
 set=1/{params.model}/{params.pid}   # <A>/<model>/<pid>, as Sartre looks them up
-mkdir -p {output}
-ln -s ${{SARTRE_DIR:?}}/gemini {output}/gemini
-if ls $SARTRE_DIR/tables/$set/*-{params.parameter_set}-*.root; then
-  ln -s $SARTRE_DIR/tables {output}/tables
-  echo "container" > {output}/SOURCE
-else
-  echo "not in $SARTRE_DIR/tables, downloading from {params.server}"
-  archive=$(curl -fsSL --retry 3 {params.server}/tableIndex.csv | tr -d '\\r' | awk -F, \
-    -v model={params.model} -v particle={params.particle} -v pset={params.parameter_set} \
-    '$1 == "ep" && $2 == model && $3 == particle && $4 == pset && tolower($5) == "false" {{ print $NF }}')
-  if [ -z "$archive" ]; then
-    echo "no non-UPC e+p table bundle {wildcards.EPTABLES} in {params.server}/tableIndex.csv"
-    exit 1
-  fi
-  mkdir {output}/tables
-  curl -fsSL --retry 3 {params.server}/$archive | tar xz -C {output}/tables
-  ls {output}/tables/$set/*-{params.parameter_set}-*.root
-  echo "{params.server}/$archive" > {output}/SOURCE
+if ! ls ${{SARTRE_DIR:?}}/tables/$set/*-{params.parameter_set}-*.root; then
+  echo "Sartre e+p tables {wildcards.EPTABLES} are not in $SARTRE_DIR/tables/$set: this benchmark needs a container whose Sartre has them (eic_xl with sartre +tables)"
+  exit 1
 fi
+mkdir -p {output}
+ln -sfn $SARTRE_DIR/gemini {output}/gemini
+ln -sfn $SARTRE_DIR/tables {output}/tables
 """
 
 
@@ -246,56 +225,12 @@ cp {log} {output.log}
 """
 
 
-rule exclusive_vm_ep_lager_build:
-    """lAger 3.7.0 with the patches of eic-spack (#1167: ROOT 6.38 start-up crash, link libraries, installed
-    examples; #1168: jpacPhoto phase space), for containers whose lAger does not start. Only with
-    --config EXCLUSIVE_VM_EP_LAGER=build. Source from eicweb.phy.anl.gov, patches and Find modules from
-    eic-spack at a fixed commit; HepMC2, PHOTOS and jpacPhoto from the container."""
-    output:
-        f"{EXCLUSIVE_VM_EP_LAGER_BUILD}/bin/lager",
-    log:
-        "logs/exclusive_vm_ep/lager_build.log",
-    params:
-        prefix=EXCLUSIVE_VM_EP_LAGER_BUILD,
-        recipe=f"https://raw.githubusercontent.com/eic/eic-spack/{EXCLUSIVE_VM_EP_EIC_SPACK}/spack_repo/eic/packages/lager",
-        source="https://eicweb.phy.anl.gov/monte_carlo/lager/-/archive/3.7.0/lager-3.7.0.tar.gz",
-        sha256="3ba025b744caae17e7109d8f8a19edd3e2ffdd79d07ff692373f15e92310f2f5",
-    threads: 4
-    singularity: EIC_SINGULARITY_CONTAINER
-    shell: """
-exec > {log} 2>&1
-prefix=$PWD/{params.prefix}
-work=$prefix/build
-rm -rf $work && mkdir -p $work/recipe && cd $work
-curl -fsSL --retry 3 -o lager.tar.gz {params.source}
-echo "{params.sha256}  lager.tar.gz" | sha256sum -c -
-tar xzf lager.tar.gz
-for file in FindHepMC.cmake Findphotospp.cmake fix-photospp-includes.patch root-6.38-unknown-particle.patch \
-            link-libraries.patch jpacphoto-pole-mass-phase-space.patch; do
-  curl -fsSL --retry 3 -o recipe/$file {params.recipe}/$file
-done
-for patch in recipe/*.patch; do patch -d lager-3.7.0 -p1 < $patch; done
-# the container's view (the directory above bin/root) has HepMC2, PHOTOS and jpacPhoto
-view=$(dirname $(dirname $(command -v root)))
-cmake -S lager-3.7.0 -B obj -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-  -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_Fortran_COMPILER=gfortran \
-  -DCMAKE_INSTALL_PREFIX=$prefix -DCMAKE_INSTALL_RPATH=$prefix/lib -DCMAKE_MODULE_PATH=$work/recipe \
-  -DHEPMC_DIR=$view -DPHOTOSPP_DIR=$view
-cmake --build obj -j {threads}
-cmake --install obj
-mkdir -p $prefix/share && rm -rf $prefix/share/lager-examples && cp -r lager-3.7.0/examples $prefix/share/lager-examples
-LD_LIBRARY_PATH=$prefix/lib:${{LD_LIBRARY_PATH:-}} $prefix/bin/lager --help
-"""
-
-
 rule exclusive_vm_ep_lager:
     """lAger with the eic/00mrad example of its installation for the setup's meson and beam energies:
     lumi removed (it overrides the number of events), Q2 range of the setup. status.txt is "ok", or
     "unavailable: <reason>" when lAger does not start or has no examples; the rule does not fail then, so
     that the other generators' results are kept, and compare.py turns the status into checks with result
     "error"."""
-    input:
-        lambda w: [f"{EXCLUSIVE_VM_EP_LAGER_BUILD}/bin/lager"] if EXCLUSIVE_VM_EP_LAGER == "build" else [],
     output:
         status="sim_output/exclusive_vm_ep/{EPSETUP}/lager/status.txt",
         log="sim_output/exclusive_vm_ep/{EPSETUP}/lager/lager.log",
@@ -303,7 +238,6 @@ rule exclusive_vm_ep_lager:
         "logs/exclusive_vm_ep/{EPSETUP}/lager.log",
     params:
         dir="sim_output/exclusive_vm_ep/{EPSETUP}/lager",
-        build=EXCLUSIVE_VM_EP_LAGER_BUILD if EXCLUSIVE_VM_EP_LAGER == "build" else "",
         example=lambda w: EXCLUSIVE_VM_EP_MESON[EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["meson"]]["lager"].format(**EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]),
         q2min=lambda w: max(EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["q2"][0], 1e-12),
         q2max=lambda w: EXCLUSIVE_VM_EP_SETUPS[w.EPSETUP]["q2"][1],
@@ -319,14 +253,8 @@ unavailable() {{
   cp {log} {output.log}
   exit 0
 }}
-if [ -n "{params.build}" ]; then
-  prefix=$PWD/{params.build}
-  export LD_LIBRARY_PATH=$prefix/lib:${{LD_LIBRARY_PATH:-}}
-  lager=$prefix/bin/lager
-else
-  lager=$(command -v lager) || unavailable "no lager executable in the container"
-  prefix=$(dirname $(dirname $(readlink -f $lager)))
-fi
+lager=$(command -v lager) || unavailable "no lager executable in the container"
+prefix=$(dirname $(dirname $(readlink -f $lager)))
 code=0
 $lager --help > {params.dir}/help.txt 2>&1 || code=$?
 tail -n 5 {params.dir}/help.txt
@@ -384,12 +312,7 @@ sartre=$(cat sim_output/exclusive_vm_ep/*/sartre/sartre.log 2> /dev/null | grep 
 lager=$(cat sim_output/exclusive_vm_ep/*/lager/version.txt 2> /dev/null | sort -u | head -n 1 || true)
 {{
   echo "eSTARlight: ${{estarlight#spack-stage-estarlight-}} ($(command -v e_starlight))"
-  echo "Sartre: ${{sartre#Sartre, Version }} ($(readlink -f ${{SARTRE_DIR:?}}))"
-  for source in {params.sartre}/tables_*/SOURCE; do
-    [ -e "$source" ] || continue
-    dir=$(dirname $source)
-    echo "  tables ep-${{dir##*/tables_}}: $(cat $source)"
-  done
+  echo "Sartre: ${{sartre#Sartre, Version }} ($(readlink -f ${{SARTRE_DIR:?}})), tables of the container"
   echo "lAger: ${{lager:-$(sort -u sim_output/exclusive_vm_ep/*/lager/status.txt 2> /dev/null | head -n 1)}}"
   head -n 3 /etc/jug_info 2>/dev/null || true
 }} > {output}

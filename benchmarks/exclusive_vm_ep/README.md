@@ -15,11 +15,10 @@ and its rule for `sartreMain` (`use rule … as …` with this benchmark's own
 output files: the CI jobs of the two benchmarks share `sim_output/` and must not
 write the same files).
 
-Sartre's e+p tables (bSat KMW) are the container's where it has them
-(`$SARTRE_DIR/tables`, `sartre +tables`): φ and J/ψ in `eic_xl` since
-eic/containers#678. The ρ tables are not installed there and are downloaded from
-the Sartre table server (`EXCLUSIVE_VM_EP_TABLE_SERVER`), as is any set an older
-container lacks. `versions.txt` lists the source of each set.
+All three generators and Sartre's e+p tables (bSat KMW for ρ, φ and J/ψ, in
+`$SARTRE_DIR/tables`, `sartre +tables`) are the container's; nothing is
+downloaded or built except `sartreMain`, Sartre's example program. A container
+without one of the table sets stops the benchmark with a message naming the set.
 
 ```
 setups.yml ─┬─ e_starlight (container) ────────────── estarlight ─────────┐
@@ -46,13 +45,12 @@ Sartre is run twice: `sartre` with its corrections (real part of the amplitude,
 skewedness) and `sartre_nocorr` without, as in the runcards of
 `eic/SARTREdataset`; both with `maxLambdaUsedInCorrections = 0.4`.
 
-lAger in `eicweb/eic_xl:nightly` of 2026-12-25 does not start
-(`lager --help` exits with 139) and has no examples. The benchmark then marks
-every lAger check as `error` and says so at the top of the summary; it does not
-fail the generation job. With `--config EXCLUSIVE_VM_EP_LAGER=build` it builds
-lAger 3.7.0 with the patches of the `eic-spack` recipe (commit `72eb31c`, after
-eic-spack#1167 and #1168) into `sim_output/`; **all numbers below are from that
-build.**
+lAger 3.7.0 needs the patches of eic-spack#1167 and #1168: without them
+(`eic_xl:nightly` up to 2026-12-25) `lager --help` exits with 139 and there are
+no examples. In such a container the benchmark marks every lAger check as
+`error` and says so at the top of the summary; it does not fail the generation
+job. The nightly of 2026-12-27 has the fixed lAger, and all numbers below are
+from it.
 
 ## One convention for all three
 
@@ -103,19 +101,19 @@ benchmark is expected to report the disagreements below.
 ## Running
 
 ```
-snakemake --cores 4 exclusive_vm_ep                                   # CI subset, container's lAger
-snakemake --cores 4 exclusive_vm_ep --config EXCLUSIVE_VM_EP_SETUPS=all EXCLUSIVE_VM_EP_LAGER=build
+snakemake --cores 4 exclusive_vm_ep                                   # CI subset
+snakemake --cores 4 exclusive_vm_ep --config EXCLUSIVE_VM_EP_SETUPS=all
 ```
 
 `EXCLUSIVE_VM_EP_SETUPS` (`ci`, `all` or a list), `EXCLUSIVE_VM_EP_N_EVENTS`
-(100000), `EXCLUSIVE_VM_EP_SEED`, `EXCLUSIVE_VM_EP_LAGER` (`container` or
-`build`). The CI subset is every 18×275 setup and J/ψ, Υ photoproduction at
+(100000), `EXCLUSIVE_VM_EP_SEED`. The CI subset is every 18×275 setup and J/ψ, Υ photoproduction at
 10×100.
 
 ## Results
 
 All 16 setups, 100000 events per sample, seed 1, from a clean tree in
-`eic_xl:nightly` (2026-12-25), lAger built as above; 34 minutes on 4 cores.
+`eic_xl:nightly` (2026-12-27), everything from the container; 36 minutes on 4
+cores.
 **189 of 210 checks pass, 21 fail, none in error.**
 
 Ratios to eSTARlight of σ(γ\*p) in the window (**bold**: outside 0.5–2):
@@ -183,8 +181,9 @@ black) and dσ/d|t|.*
 
 ## Findings
 
-1. **lAger of the nightly container does not run** (exit 139); with the patched
-   recipe it runs and its printed cross section is reproduced within 0.5 % (eSTARlight: within 0.2 %).
+1. **lAger 3.7.0 runs only with the eic-spack patches** (exit 139 without, as in
+   the nightly up to 2026-12-25); with them its printed cross section is
+   reproduced within 0.5 % (eSTARlight: within 0.2 %).
 2. **J/ψ and Υ photoproduction agree** between eSTARlight, Sartre (with
    corrections) and lAger within 7 % in 30 GeV < W, and with H1/ZEUS in σ, δ
    and b within the checks.
@@ -233,8 +232,7 @@ black) and dσ/d|t|.*
   three generates it here).
 - Not established: why Sartre labels e+p events incoherent; the cause of
   lAger's broken Υ event; whether Sartre's φ excess is the wave function or the
-  dipole cross section. The lAger build was not tested in EICweb CI, where the
-  nightly's own lAger is used and reports `error`.
+  dipole cross section.
 - HERA numbers were read from the arXiv sources of the papers cited in
   `hera.yml`; HEPData and errata were not consulted. Not verified from the
   text: whether the ZEUS ρ electroproduction table (arXiv:0708.1478) is
