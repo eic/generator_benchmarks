@@ -128,21 +128,15 @@ December 2026).
 
 ![phi](figures/ep_10x100_phi.png)
 
-## MILOU build
+## MILOU
 
-MILOU is not in `eic_xl`. The benchmark uses `milou` from the PATH if there is one (with its tables
-in `../share/milou`) and builds it otherwise (`milou/build.sh`, rule `exclusive_dvcs_milou_build`):
+MILOU comes with `eic_xl` (Spack package `milou`, eic/containers#672): `milou` on the PATH, its
+tables in `../share/milou`. The benchmark stops with a message if it is missing.
 
-| needs | from |
-| --- | --- |
-| packlib (HBOOK, FFREAD), mathlib, kernlib | nanocernlib, in the container |
-| JETSET 7.4 (`libjetset74` of CERNLIB) | `pepsi/jetseten.F` of [eic/pepsi](https://github.com/eic/pepsi), without its `BLOCK DATA LUDATA` (MILOU has its own) |
-| `RLU` | `milou/rlu.f` (CERNLIB's `RNDM`) |
-
-MILOU's sources are compiled unchanged, as a 64-bit program, with the flags of its Makefile plus
-`-std=legacy -fallow-argument-mismatch`. Its README says 64-bit output contains NaNs: the only ones
-are two unused fields (the φ resolution in the event header, and the initial-state photon in the
-HBOOK ntuple, which makes HBOOK print one error per event; the rule drops those lines from the log).
+The package compiles MILOU's sources as a 64-bit program. MILOU's README says 64-bit output contains
+NaNs: the only ones are two unused fields (the φ resolution in the event header, and the
+initial-state photon in the HBOOK ntuple, which makes HBOOK print one error per event; the rule drops
+those lines from the log).
 
 ## Running
 
@@ -160,7 +154,6 @@ snakemake --cores 1 exclusive_dvcs_check                              # non-zero
 | `EXCLUSIVE_DVCS_SEED` | `BENCHMARK_RNG_SEED` | seed of both generators |
 | `EXCLUSIVE_DVCS_MILOU_NCALL` | 50000 | BASES sample points per iteration (5 + 5 iterations) |
 | `EXCLUSIVE_DVCS_EPIC_CELLS`, `EXCLUSIVE_DVCS_EPIC_SAMPLES` | 2000, 400 | FOAM cells and samples per cell |
-| `EXCLUSIVE_DVCS_MILOU_COMMIT`, `EXCLUSIVE_DVCS_PEPSI_COMMIT` | pinned | sources of the MILOU build |
 
 One setup takes 10 to 13 minutes on 4 cores, nearly all of it MILOU's integration (an EpIC sample
 takes under a minute).

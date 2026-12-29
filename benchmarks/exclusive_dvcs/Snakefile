@@ -7,8 +7,7 @@
 # from the final state, applies the fiducial range and fills the cross sections; compare.py reads only
 # its YODA files.
 #
-# EpIC and Rivet come with the container. MILOU is taken from the container when it is there
-# (milou on the PATH, tables in ../share/milou) and is built otherwise (milou/build.sh).
+# EpIC, MILOU (milou on the PATH, tables in ../share/milou) and Rivet come with the container.
 #
 #   snakemake --cores 4 exclusive_dvcs                                   CI selection, 50000 events
 #   snakemake --cores 8 exclusive_dvcs --config EXCLUSIVE_DVCS_SETUPS=all
@@ -26,9 +25,7 @@ with open(f"{EXCLUSIVE_DVCS_DIR}/setups.yml") as setups_file:
 
 EXCLUSIVE_DVCS_N_EVENTS = int(config.get("EXCLUSIVE_DVCS_N_EVENTS", 50000))
 EXCLUSIVE_DVCS_SEED = int(config.get("EXCLUSIVE_DVCS_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
-EXCLUSIVE_DVCS_MILOU_COMMIT = config.get("EXCLUSIVE_DVCS_MILOU_COMMIT", "278a9f97d3e642413b736d0aa005733fe68fc6a4")
-EXCLUSIVE_DVCS_PEPSI_COMMIT = config.get("EXCLUSIVE_DVCS_PEPSI_COMMIT", "5f88ccd6542daabf917672eb26fc7d6d2e5893cd")
-EXCLUSIVE_DVCS_MILOU = "sim_output/exclusive_dvcs/milou"   # bin/milou and share/milou/*.dat
+EXCLUSIVE_DVCS_MILOU = "sim_output/exclusive_dvcs/milou"   # links to the container's bin/milou and share/milou
 EXCLUSIVE_DVCS_RIVET = "sim_output/exclusive_dvcs/rivet"
 
 # subprocess_type of EpIC and IPRO of MILOU
@@ -73,44 +70,29 @@ wildcard_constraints:
     GENERATOR="epic|milou",
 
 
-rule exclusive_dvcs_milou_build:
-    """MILOU: the container's, or built from its repository with JETSET 7.4 from eic/pepsi."""
-    input:
-        script=f"{EXCLUSIVE_DVCS_DIR}/milou/build.sh",
-        rlu=f"{EXCLUSIVE_DVCS_DIR}/milou/rlu.f",
+rule exclusive_dvcs_milou_installed:
+    """MILOU of the container: links to the program and to its tables, which MILOU reads from the
+    working directory."""
     output:
         milou=f"{EXCLUSIVE_DVCS_MILOU}/bin/milou",
         tables=directory(f"{EXCLUSIVE_DVCS_MILOU}/share/milou"),
         version=f"{EXCLUSIVE_DVCS_MILOU}/version.txt",
     log:
-        "logs/exclusive_dvcs/milou_build.log",
+        "logs/exclusive_dvcs/milou_installed.log",
     params:
-        url=config.get("EXCLUSIVE_DVCS_MILOU_URL", "https://gitlab.com/eic/mceg/milou.git"),
-        commit=EXCLUSIVE_DVCS_MILOU_COMMIT,
-        pepsi_url=config.get("EXCLUSIVE_DVCS_PEPSI_URL", "https://github.com/eic/pepsi.git"),
-        pepsi_commit=EXCLUSIVE_DVCS_PEPSI_COMMIT,
         dir=EXCLUSIVE_DVCS_MILOU,
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 exec > {log} 2>&1
-mkdir -p {params.dir}/bin {params.dir}/share
 installed=$(command -v milou || true)
-if [ -n "$installed" ] && [ -d "$(dirname "$installed")/../share/milou" ]; then
-  ln -sf "$installed" {output.milou}
-  ln -sfn "$(realpath "$(dirname "$installed")/../share/milou")" {output.tables}
-  echo "MILOU: $installed (container)" > {output.version}
-else
-  for repository in "milou {params.url} {params.commit}" "pepsi {params.pepsi_url} {params.pepsi_commit}"; do
-    set -- $repository
-    if [ ! -d {params.dir}/src/$1/.git ]; then git clone $2 {params.dir}/src/$1; fi
-    git -C {params.dir}/src/$1 checkout --detach $3
-  done
-  bash {input.script} {params.dir}/src/milou {params.dir}/src/pepsi/pepsi/jetseten.F {params.dir}
-  {{
-    echo "MILOU: {params.url} commit $(git -C {params.dir}/src/milou rev-parse --short HEAD), built by milou/build.sh"
-    echo "JETSET 7.4: pepsi/jetseten.F of {params.pepsi_url} commit $(git -C {params.dir}/src/pepsi rev-parse --short HEAD)"
-  }} > {output.version}
+if [ -z "$installed" ] || [ ! -d "$(dirname "$installed")/../share/milou" ]; then
+  echo "exclusive_dvcs needs milou on the PATH with its tables in ../share/milou (eic_xl since eic/containers#672)"
+  exit 1
 fi
+mkdir -p {params.dir}/bin {params.dir}/share
+ln -sf "$installed" {output.milou}
+ln -sfn "$(realpath "$(dirname "$installed")/../share/milou")" {output.tables}
+echo "MILOU: $(realpath "$installed")" > {output.version}
 """
 
 
