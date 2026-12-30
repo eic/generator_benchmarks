@@ -6,10 +6,9 @@
 # and compare.py puts the coherent cross sections side by side in the setup's fiducial range, next to
 # a reference calculation of eSTARlight's formulae (scripts/estarlight_model.py).
 #
-# eSTARlight comes with the container and runs unmodified. Sartre does not: it is built from its
-# release tag with patches/sartre-2.20.1-non-upc-nucleus.patch (start-up crash outside UPC mode, no
-# effect on results; README.md, Local patches), and its amplitude tables are downloaded from the
-# Sartre table server.
+# eSTARlight and Sartre come with the container (eic_xl), Sartre with its amplitude tables ($SARTRE_DIR/tables,
+# Spack package sartre-tables). Only Sartre's example main program sartreMain, which the installation does
+# not compile, is built here, against the installed library.
 #
 #   snakemake --cores 4 exclusive_vm                                    CI selection, 100000 events
 #   snakemake --cores 8 exclusive_vm --config EXCLUSIVE_VM_SETUPS=all
@@ -28,9 +27,7 @@ EXCLUSIVE_VM_SHARED_SCRIPTS = [f"{EXCLUSIVE_VM_DIR}/scripts/{name}.py" for name 
 
 EXCLUSIVE_VM_N_EVENTS = int(config.get("EXCLUSIVE_VM_N_EVENTS", 100000))
 EXCLUSIVE_VM_SEED = int(config.get("EXCLUSIVE_VM_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
-EXCLUSIVE_VM_SARTRE_VERSION = config.get("EXCLUSIVE_VM_SARTRE_VERSION", "2.20.1")
-EXCLUSIVE_VM_TABLE_SERVER = config.get("EXCLUSIVE_VM_TABLE_SERVER", "https://rhig.physics.yale.edu/~ullrich/sartre-tables")
-EXCLUSIVE_VM_SARTRE = "sim_output/exclusive_vm/sartre"   # source, build and installation (SARTRE_DIR = install/sartre)
+EXCLUSIVE_VM_SARTRE = "sim_output/exclusive_vm/sartre"   # sartreMain (bin/) and its build directory
 
 EXCLUSIVE_VM_MESON = {  # eSTARlight PROD_PID, Sartre vectorMesonId and the decay daughter of sartreMain (userInt)
     "phi": {"pid": 333, "daughter": 321},
@@ -59,95 +56,41 @@ def exclusive_vm_target(wildcards):
     return EXCLUSIVE_VM_SETUPS[wildcards.SETUP]["target"]
 
 
-def exclusive_vm_table_sets(wildcards):
-    """Table sets (system-model-particle-parameterset) a Sartre sample reads; the corrections of an
-    e+A sample take their exponents from the proton tables."""
+def exclusive_vm_table_dirs(wildcards):
+    """Directories of $SARTRE_DIR/tables a Sartre sample reads, <A>/<model>/<pid>: the target's first, then
+    the proton's, from which the corrections of an e+A sample take their exponents."""
     setup = EXCLUSIVE_VM_SETUPS[wildcards.SETUP]
-    sartre = setup["sartre"]
-    systems = ["ep"] if wildcards.TARGET == "ep" else [f"e{setup['target']['name']}", "ep"]
-    return [f"{system}-{sartre['model']}-{setup['meson']}-{sartre['parameter_set']}" for system in systems]
-
-
-def exclusive_vm_table_dir(wildcards):
-    setup = EXCLUSIVE_VM_SETUPS[wildcards.SETUP]
-    return (f"{EXCLUSIVE_VM_SARTRE}/install/sartre/tables/{exclusive_vm_target(wildcards)['A']}/"
-            f"{setup['sartre']['model']}/{EXCLUSIVE_VM_MESON[setup['meson']]['pid']}")
+    return [f"{A}/{setup['sartre']['model']}/{EXCLUSIVE_VM_MESON[setup['meson']]['pid']}"
+            for A in dict.fromkeys([exclusive_vm_target(wildcards)["A"], 1])]
 
 
 wildcard_constraints:
     SETUP="|".join(re.escape(k) for k in EXCLUSIVE_VM_SETUPS),
     TARGET="eA|ep",
-    TABLESET=r"[A-Za-z]+-[A-Za-z]+-[a-z]+-[A-Z]+",
 
 
-rule exclusive_vm_sartre_build:
-    """Sartre at its release tag with the benchmark's patch, and its example main program."""
-    input:
-        patch=f"{EXCLUSIVE_VM_DIR}/patches/sartre-2.20.1-non-upc-nucleus.patch",
+rule exclusive_vm_sartre_main:
+    """sartreMain, Sartre's example main program, compiled against the container's Sartre ($SARTRE_DIR).
+    The container's Sartre 2.20.1 carries the non-UPC fix of eic-spack (README.md, Sartre)."""
     output:
-        main=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/sartreMain",
-        inspector=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/tableInspector",
+        f"{EXCLUSIVE_VM_SARTRE}/bin/sartreMain",
     log:
-        "logs/exclusive_vm/sartre_build.log",
+        "logs/exclusive_vm/sartre_main.log",
     params:
-        url=config.get("EXCLUSIVE_VM_SARTRE_URL", "https://github.com/tobiastoll/sartre.git"),
-        version=EXCLUSIVE_VM_SARTRE_VERSION,
-        dir=EXCLUSIVE_VM_SARTRE,
+        build=f"{EXCLUSIVE_VM_SARTRE}/build-examples",
     threads: 4
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 exec > {log} 2>&1
-rm -rf {params.dir}
-mkdir -p {params.dir}
-git clone --depth 1 --branch {params.version} {params.url} {params.dir}/src
-git -C {params.dir}/src rev-parse HEAD
-patch -d {params.dir}/src -p1 < {input.patch}
-export SARTRE_DIR=$PWD/{params.dir}/install/sartre
-cmake -S {params.dir}/src -B {params.dir}/build -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX=$PWD/{params.dir}/install -DENABLE_INCLUSIVE_DIFFRACTION=OFF
-cmake --build {params.dir}/build -j {threads}
-cmake --install {params.dir}/build
-cmake -S $SARTRE_DIR/examples -B {params.dir}/build-examples -DCMAKE_BUILD_TYPE=Release
-cmake --build {params.dir}/build-examples -j {threads} --target sartreMain
-cp {params.dir}/build-examples/sartreMain {output.main}
-"""
-
-
-rule exclusive_vm_sartre_fetch_tables:
-    """One table bundle of the Sartre table server, found through its index."""
-    output:
-        "sim_output/exclusive_vm/sartre_tables/{TABLESET}.tar.gz",
-    params:
-        server=EXCLUSIVE_VM_TABLE_SERVER,
-        system=lambda w: w.TABLESET.split("-")[0],
-        model=lambda w: w.TABLESET.split("-")[1],
-        particle=lambda w: w.TABLESET.split("-")[2],
-        parameter_set=lambda w: w.TABLESET.split("-")[3],
-    cache: True
-    singularity: EIC_SINGULARITY_CONTAINER
-    shell: """
-archive=$(curl -fsSL --retry 3 {params.server}/tableIndex.csv | tr -d '\\r' | awk -F, \
-  -v sys={params.system} -v model={params.model} -v particle={params.particle} -v pset={params.parameter_set} \
-  '$1 == sys && $2 == model && $3 == particle && $4 == pset && tolower($5) == "false" {{ print $NF }}')
-if [ -z "$archive" ]; then
-  echo "no non-UPC table bundle {wildcards.TABLESET} in {params.server}/tableIndex.csv" >&2
+if [ ! -d "${{SARTRE_DIR:-}}/lib" ]; then
+  echo "SARTRE_DIR='${{SARTRE_DIR:-}}' is not a Sartre installation; run inside eic_xl with Sartre" >&2
   exit 1
 fi
-curl -fsSL --retry 3 --output {output} {params.server}/$archive
-"""
-
-
-rule exclusive_vm_sartre_install_tables:
-    input:
-        tarball="sim_output/exclusive_vm/sartre_tables/{TABLESET}.tar.gz",
-        sartre=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/sartreMain",
-    output:
-        touch(f"{EXCLUSIVE_VM_SARTRE}/install/sartre/tables/{{TABLESET}}.installed"),
-    params:
-        tables=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/tables",
-    singularity: EIC_SINGULARITY_CONTAINER
-    shell: """
-tar xzf {input.tarball} -C {params.tables}
+echo "SARTRE_DIR=$SARTRE_DIR"
+rm -rf {params.build}
+cmake -S $SARTRE_DIR/examples -B {params.build} -DCMAKE_BUILD_TYPE=Release
+cmake --build {params.build} -j {threads} --target sartreMain
+cp {params.build}/sartreMain {output}
 """
 
 
@@ -205,10 +148,7 @@ EOF
 rule exclusive_vm_sartre:
     input:
         runcard="sim_output/exclusive_vm/{SETUP}/sartre_{TARGET}/runcard.txt",
-        main=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/sartreMain",
-        inspector=f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/tableInspector",
-        tables=lambda w: expand(f"{EXCLUSIVE_VM_SARTRE}/install/sartre/tables/{{TABLESET}}.installed",
-                                TABLESET=exclusive_vm_table_sets(w)),
+        main=f"{EXCLUSIVE_VM_SARTRE}/bin/sartreMain",
     output:
         root="sim_output/exclusive_vm/{SETUP}/sartre_{TARGET}/sartre.root",
         log="sim_output/exclusive_vm/{SETUP}/sartre_{TARGET}/sartre.log",
@@ -216,15 +156,20 @@ rule exclusive_vm_sartre:
     log:
         "logs/exclusive_vm/{SETUP}/sartre_{TARGET}.log",
     params:
-        sartre=f"{EXCLUSIVE_VM_SARTRE}/install/sartre",
-        table_dir=exclusive_vm_table_dir,
+        table_dirs=exclusive_vm_table_dirs,
+        table_dir=lambda w: exclusive_vm_table_dirs(w)[0],
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
-export SARTRE_DIR=$PWD/{params.sartre}
-$SARTRE_DIR/bin/sartreMain {input.runcard} {output.root} > {log} 2>&1
+for dir in {params.table_dirs}; do
+  if ! ls ${{SARTRE_DIR:?}}/tables/$dir/*.root > /dev/null 2>&1; then
+    echo "no amplitude tables in $SARTRE_DIR/tables/$dir: this container's Sartre lacks them (sartre +tables, eic/containers#678)" | tee {log} >&2
+    exit 1
+  fi
+done
+{input.main} {input.runcard} {output.root} > {log} 2>&1
 cp {log} {output.log}
 # grids of the amplitude tables the sample was generated from
-for table in {params.table_dir}/*mean_A-T*.root; do
+for table in $SARTRE_DIR/tables/{params.table_dir}/*mean_A-T*.root; do
   $SARTRE_DIR/bin/tableInspector $table
 done > {output.tables} 2>&1
 """
@@ -330,22 +275,23 @@ python3 {input.script} --setups {input.setups} --setup {wildcards.SETUP} \
 
 rule exclusive_vm_versions:
     input:
-        f"{EXCLUSIVE_VM_SARTRE}/install/sartre/bin/sartreMain",
+        f"{EXCLUSIVE_VM_SARTRE}/bin/sartreMain",
         lambda w: expand("sim_output/exclusive_vm/{SETUP}/sartre_eA/tables.txt", SETUP=exclusive_vm_selection()),
+        sartre_log=lambda w: f"sim_output/exclusive_vm/{exclusive_vm_selection()[0]}/sartre_eA/sartre.log",
     output:
         "results/exclusive_vm/versions.txt",
-    params:
-        sartre=EXCLUSIVE_VM_SARTRE,
-        version=EXCLUSIVE_VM_SARTRE_VERSION,
-        server=EXCLUSIVE_VM_TABLE_SERVER,
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 # e_starlight without a configuration names its build directory, which carries the version
 estarlight=$( (cd $(mktemp -d) && e_starlight 2>&1 || true) | grep -o 'spack-stage-estarlight-[0-9.]*[0-9]' | head -n 1 || true)
+# Sartre's banner has major.minor only; the Spack spec, where spack is on PATH, has the full version
+sartre=$(grep -o 'Sartre, Version [0-9.]*' {input.sartre_log} | head -n 1 || true)
+spec=$( (command -v spack > /dev/null && timeout 120 spack find --format '{{name}}@{{version}} {{variants}} /{{hash:7}}' sartre 2> /dev/null) | head -n 1 || true)
 {{
-  echo "Sartre: tag {params.version}, commit $(git -C {params.sartre}/src rev-parse --short HEAD), patched (patches/)"
-  echo "Sartre tables: {params.server}"
-  ls sim_output/exclusive_vm/sartre_tables/ | sed 's/^/  /'
+  echo "Sartre: ${{sartre#Sartre, Version }}${{spec:+, $spec}} ($(readlink -f ${{SARTRE_DIR:?}}))"
+  # tables/<A> links into the sartre-tables package, whose installed.index names the archive of every file
+  echo "Sartre tables: $(dirname $(readlink -f $SARTRE_DIR/tables/1))"
+  cut -d, -f1 $(readlink -f $SARTRE_DIR/tables/1)/../installed.index 2> /dev/null | sort -u | sed 's/^/  /' || true
   echo "eSTARlight: ${{estarlight#spack-stage-estarlight-}} ($(command -v e_starlight))"
   head -n 3 /etc/jug_info 2>/dev/null || true
 }} > {output}
