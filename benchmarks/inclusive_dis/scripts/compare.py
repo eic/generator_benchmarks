@@ -9,12 +9,15 @@ the reference (reference_fixed.json, reference_running.json: alpha(0) or running
   * x and Q2 of the scattered electron with the parton momentum fraction and the scale the generator
     records for the hard process;
   * four-momentum conservation.
+Samples given with --information (DJANGOH with QED radiation) get the same numbers and are drawn, but
+no checks: the reference is the Born cross section.
 
 Writes report.md, tests.json (common_bench test format), comparison.json and cross_sections.png to
 --results.
   compare.py --setups benchmarks/inclusive_dis/setups.yml --setup ep_10x100 \
              --binning benchmarks/inclusive_dis/rivet/binning.json \
-             --results results/inclusive_dis/ep_10x100 pythia8:fixed sherpa:fixed herwig:running
+             --results results/inclusive_dis/ep_10x100 --information djangoh_rad:fixed -- \
+             pythia8:fixed sherpa:fixed herwig:running djangoh:fixed
 """
 import argparse
 import json
@@ -40,9 +43,10 @@ N_SIGMA = 2.0                   # a check passes when its range is reached withi
 N_GROUPS = 5                    # groups of bins per variable, of about equal reference cross section
 
 VARIABLES = [("Q2", "log₁₀(Q²/GeV²)", "Q²"), ("x", "log₁₀ x", "x"), ("y", "y", "y")]
-LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7"}
-COLOR = {"pythia8": "#2a78d6", "sherpa": "#eb6834", "herwig": "#1a936f"}
-MARKER = {"pythia8": "o", "sherpa": "s", "herwig": "^"}
+LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7", "djangoh": "DJANGOH",
+         "djangoh_rad": "DJANGOH with QED radiation"}
+COLOR = {"pythia8": "#2a78d6", "sherpa": "#eb6834", "herwig": "#1a936f", "djangoh": "#8a4fbf", "djangoh_rad": "#8a4fbf"}
+MARKER = {"pythia8": "o", "sherpa": "s", "herwig": "^", "djangoh": "D", "djangoh_rad": "D"}
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e1e0d9"
 
 
@@ -109,7 +113,7 @@ def shape(values, errors, reference, edges):
     return rows, worst
 
 
-def figure(path, setup_name, setup, samples, references, alpha_of):
+def figure(path, setup_name, setup, samples, references, alpha_of, information):
     fig, axes = plt.subplots(2, len(VARIABLES), figsize=(4.6 * len(VARIABLES), 5.6), sharex="col",
                              gridspec_kw={"height_ratios": [2.2, 1], "hspace": 0.06, "wspace": 0.24})
     for column, (name, label, _) in enumerate(VARIABLES):
@@ -120,10 +124,12 @@ def figure(path, setup_name, setup, samples, references, alpha_of):
             centres = 0.5 * (edges[1:] + edges[:-1])
             reference = np.array(references[alpha_of[generator]]["histograms"][name])
             keep = (reference > 0.002 * reference.sum()) & (values > 0)
+            # open markers: not checked against the reference
+            face = "none" if generator in information else COLOR[generator]
             top.errorbar(centres[keep], values[keep], yerr=errors[keep], fmt=MARKER[generator], ms=3.5, lw=1,
-                         color=COLOR[generator], label=LABEL[generator])
+                         color=COLOR[generator], mfc=face, label=LABEL[generator])
             bottom.errorbar(centres[keep], values[keep] / reference[keep], yerr=errors[keep] / reference[keep],
-                            fmt=MARKER[generator], ms=3.5, lw=1, color=COLOR[generator])
+                            fmt=MARKER[generator], ms=3.5, lw=1, color=COLOR[generator], mfc=face)
         for alpha, style in (("fixed", "-"), ("running", "--")):
             reference = np.array(references[alpha]["histograms"][name])
             top.stairs(reference, edges, color=INK, lw=1.1, ls=style, label=f"reference, {'α(0)' if alpha == 'fixed' else 'running α'}")
@@ -159,18 +165,21 @@ def main():
     parser.add_argument("--setup", required=True)
     parser.add_argument("--binning", required=True)
     parser.add_argument("--results", required=True)
+    parser.add_argument("--information", nargs="*", default=[], metavar="SAMPLE:ALPHA",
+                        help="samples to show against the reference without checks")
     parser.add_argument("generators", nargs="+", help="generator:alpha, alpha is fixed or running")
     args = parser.parse_args()
     results = Path(args.results)
     setup = yaml.safe_load(Path(args.setups).read_text())[args.setup]
     binning = json.loads(Path(args.binning).read_text())
-    alpha_of = dict(item.split(":") for item in args.generators)
+    alpha_of = dict(item.split(":") for item in args.generators + args.information)
+    information = {item.split(":")[0] for item in args.information}
     references = {alpha: json.loads((results / f"reference_{alpha}.json").read_text()) for alpha in ("fixed", "running")}
     samples = {g: Sample(results / f"{g}.yoda", json.loads((results / f"{g}.json").read_text())) for g in alpha_of}
 
-    tests, comparison, lines = [], {"setup": args.setup, "generators": {}}, []
+    checked, comparison, lines = [], {"setup": args.setup, "generators": {}, "information": {}}, []
     fixed = references["fixed"]
-    tests.append(test(args.setup, "reference_convergence", "Reference: convergence of the integration",
+    checked.append(test(args.setup, "reference_convergence", "Reference: convergence of the integration",
                       "Relative change of the reference cross section when the grid is halved in both directions",
                       "relative change", max(r["convergence"] for r in references.values()), 0.0, 0.0, CONVERGENCE_MAX))
     comparison["reference"] = {alpha: {k: r[k] for k in ("cross_section_nb", "cross_section_error_nb", "convergence", "z_exchange")}
@@ -189,6 +198,8 @@ def main():
                 raise SystemExit(f"{generator}: histogram {variable} of the analysis is not binned as binning.json")
         sigma, error = sample.counter("sigma_fiducial")
         ratio, ratio_error = sigma / reference["cross_section_nb"], error / reference["cross_section_nb"]
+        # the checks of a sample that is shown for information are not counted
+        tests = checked if generator not in information else []
         tests.append(test(args.setup, f"{generator}_cross_section", f"{name}: fiducial cross section / reference",
                           f"Fiducial cross section of {name} over the leading-order reference with the same PDF set and "
                           f"{'running α' if alpha_of[generator] == 'running' else 'α(0)'}",
@@ -222,8 +233,9 @@ def main():
                           f"Part of the fiducial cross section of {name} in events whose final state misses the beams' "
                           "four-momentum by more than 10⁻⁴ √s", "fraction", unbalanced, 0.0, 0.0, UNBALANCED_MAX))
         n_charged = sample.counter("sum_charged")[0] / sigma
-        comparison["generators"][generator] = {
+        comparison["information" if generator in information else "generators"][generator] = {
             "alpha": alpha_of[generator], "version": sample.info.get("version"),
+            "rejected_fraction": sample.info.get("rejected_fraction"),
             "cross_section_generated_nb": sample.info["cross_section_nb"],
             "cross_section_generated_error_nb": sample.info.get("cross_section_error_nb"),
             "cross_section_fiducial_nb": sigma, "cross_section_fiducial_error_nb": error,
@@ -232,7 +244,8 @@ def main():
             "recorded_fraction": recorded / sigma, "unbalanced": unbalanced, "mean_charged": n_charged,
             "events": sample.n_events,
         }
-        table.append(f"| {name} {sample.info.get('version', '')} | {alpha_of[generator]} | {sample.info['cross_section_nb']:.4g} | "
+        table.append(f"| {name} {sample.info.get('version', '')}{' (not checked)' if generator in information else ''} | "
+                     f"{alpha_of[generator]} | {sample.info['cross_section_nb']:.4g} | "
                      f"{sigma:.4g} ± {error:.2g} | {reference['cross_section_nb']:.4g} | {ratio:.4f} ± {ratio_error:.4f} | "
                      f"{worst[0]:+.3f} ± {worst[1]:.3f} ({worst[3]} {worst[2]['low']:.3g} to {worst[2]['high']:.3g}) | "
                      f"{fractions['x_shifted']:.3f} | {fractions['q2_shifted']:.4f} | {unbalanced:.2g} |")
@@ -245,8 +258,9 @@ def main():
             details.append(f"| {label} | " + " | ".join(cells + [""] * (N_GROUPS - len(cells))) + " |")
         details.append("")
 
-    figure(results / "cross_sections.png", args.setup, setup, samples, references, alpha_of)
+    figure(results / "cross_sections.png", args.setup, setup, samples, references, alpha_of, information)
 
+    tests = checked
     n_pass = sum(t["result"] == "pass" for t in tests)
     lines += [f"# Inclusive DIS, {args.setup}", "",
               f"e p → e′ X at {setup['ebeam']}×{setup['hbeam']} GeV, {setup['q2'][0]:g} < Q² < {setup['q2'][1]:g} GeV², "
@@ -261,7 +275,10 @@ def main():
                       "momentum fraction (scale squared) the generator records for the hard process.", "",
                       "![cross sections](cross_sections.png)", "",
                       "Points: generators; lines: reference with α(0) (solid) and running α (dashed). Lower panels: each "
-                      f"generator over the reference with its α; band: ±{SHAPE_TOLERANCE:.0%}.", ""]
+                      f"generator over the reference with its α; band: ±{SHAPE_TOLERANCE:.0%}."
+                      + (" Open markers and \"not checked\": " + ", ".join(LABEL[g] for g in sorted(information))
+                         + ", against the Born reference for information; Q², x, y are those of the scattered "
+                         "electron, whatever was radiated." if information else ""), ""]
     lines += details
     lines += ["## Checks", "", "| check | value | range | result |", "|---|---|---|---|"]
     for t in tests:

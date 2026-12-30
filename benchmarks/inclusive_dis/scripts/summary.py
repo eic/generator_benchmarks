@@ -11,7 +11,8 @@ import json
 import sys
 from pathlib import Path
 
-LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7"}
+LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7", "djangoh": "DJANGOH",
+         "djangoh_rad": "DJANGOH with QED radiation"}
 
 
 def main():
@@ -30,14 +31,16 @@ def main():
         comparison = json.loads((results_dir / setup / "comparison.json").read_text(encoding="utf-8"))
         tests += setup_tests
         failed = {t["name"] for t in setup_tests if t["result"] != "pass"}
-        for generator, c in comparison["generators"].items():
+        for generator, c in list(comparison["generators"].items()) + list(comparison.get("information", {}).items()):
             prefix = f"inclusive_dis_{setup}_{generator}_"
             fails = sorted(name[len(prefix):] for name in failed if name.startswith(prefix))
+            verdict = ("not checked" if generator in comparison.get("information", {})
+                       else "all pass" if not fails else "**" + ", ".join(fails) + "**")
             worst = max((abs(r["ratio"] - 1) for rows_ in c["shape"].values() for r in rows_), default=0.0)
             rows.append(f"| [{setup}]({setup}/report.md) | {LABEL.get(generator, generator)} | {c['alpha']} | "
                         f"{c['cross_section_fiducial_nb']:.4g} | {c['reference_nb']:.4g} | "
                         f"{c['ratio']:.4f} ± {c['ratio_error']:.4f} | {worst:.3f} | {c['x_shifted']:.3f} | "
-                        f"{c['q2_shifted']:.4f} | {'all pass' if not fails else '**' + ', '.join(fails) + '**'} |")
+                        f"{c['q2_shifted']:.4f} | {verdict} |")
 
     result["target"] = float(result["target"])
     result["tests"] = tests
