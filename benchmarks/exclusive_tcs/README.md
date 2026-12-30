@@ -208,9 +208,9 @@ statistical.
    scattered electron in the same way (sin²(θ/2) = Q²/(4 E E′)) and has the same deficit, 0.89 ± 0.03 in
    that bin at both energies. Not a check of its own; the 5 coarse bins of `bh_shape` do not resolve it.
 
-![cross sections](figures/ep_10x100_mumu_cross_sections.png)
+![cross sections](snapshots/2026-12-30/ep_10x100_mumu_cross_sections.png)
 
-![angles](figures/ep_10x100_mumu_angles.png)
+![angles](snapshots/2026-12-30/ep_10x100_mumu_angles.png)
 
 ## Running
 

@@ -124,9 +124,9 @@ December 2026).
 6. **Event records**: every event of both generators conserves four-momentum to 10⁻⁴ √s (EpIC to
    10⁻¹¹, MILOU to 10⁻⁷, single precision) and lies in the range it was generated in.
 
-![cross sections](figures/ep_10x100_cross_sections.png)
+![cross sections](snapshots/2026-12-23/ep_10x100_cross_sections.png)
 
-![phi](figures/ep_10x100_phi.png)
+![phi](snapshots/2026-12-23/ep_10x100_phi.png)
 
 ## MILOU
 
