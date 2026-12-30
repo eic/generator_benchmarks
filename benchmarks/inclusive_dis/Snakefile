@@ -61,7 +61,7 @@ wildcard_constraints:
 
 rule inclusive_dis_pdfsets:
     """The LHAPDF sets of the setups and those Herwig loads at start-up, in one directory: linked from
-    the container (LHAPDF_DATA_PATH, or the set Sherpa ships) or downloaded."""
+    the container (LHAPDF_DATA_PATH, or the set Sherpa ships)."""
     input:
         script=f"{INCLUSIVE_DIS_DIR}/scripts/pdfsets.sh",
     output:

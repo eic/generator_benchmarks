@@ -2,7 +2,8 @@
 # Collect LHAPDF sets (member 0 and the .info file) in one directory:
 #   pdfsets.sh <directory> SET [SET ...]
 # Each set is linked from the first place that has it: LHAPDF_DATA_PATH, LHAPDF's own data directory,
-# the set Sherpa ships (share/SHERPA-MC); otherwise it is downloaded from lhapdfsets.web.cern.ch.
+# the set Sherpa ships (share/SHERPA-MC). Nothing is downloaded: a set that the container lacks stops
+# the script.
 set -euo pipefail
 target=$1
 shift
@@ -20,9 +21,9 @@ for name in "$@"; do
     ln -sfn "$(realpath "$found")" "$target/$name"
     echo "$name: $found"
   else
-    curl -sSfL --retry 3 -o "$target/$name.tar.gz" "https://lhapdfsets.web.cern.ch/current/$name.tar.gz"
-    tar -xzf "$target/$name.tar.gz" -C "$target" "$name/$name.info" "$name/${name}_0000.dat"
-    rm "$target/$name.tar.gz"
-    echo "$name: downloaded"
+    echo "$name: not found in $places" >&2
+    echo "The benchmark needs this LHAPDF set in the container (eic_xl has CT14lo and CT14nlo since" >&2
+    echo "eic/containers#682, and NNPDF31_nnlo_as_0118_mc with Sherpa), or on LHAPDF_DATA_PATH." >&2
+    exit 1
   fi
 done
