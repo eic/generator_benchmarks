@@ -130,7 +130,9 @@ result is **fail** by design until the items below are resolved.
 6. **Four-momentum** is conserved in every event of Pythia 8, Sherpa and Herwig 7.
 7. **DJANGOH's Born cross section agrees with the reference to 0.1 %** (1.0010 ± 0.0034 and
    1.0005 ± 0.0034) and within 1.5 % in every group of bins, and the electron's x and Q² are those
-   DJANGOH records for the boson vertex in every event. **Its event record does not conserve
+   DJANGOH records for the boson vertex in every event. HERACLES' own integral in its generation
+   cuts (Q² > 9 GeV², y > 0.009, W > 3 GeV; accuracy 10⁻⁴) is 1.0010 (10×100) and 1.0002 (18×275)
+   of the reference integrated in the same cuts. **Its event record does not conserve
    four-momentum**: the final state misses the beams' four-momentum by more than 10⁻⁴ √s in 15.3 %
    (10×100) and 7.4 % (18×275) of the fiducial cross section, by more than 10⁻³ √s in 7.6 % and 0.6 %,
    and by more than 10⁻² √s (0.6 GeV) in 1.3 % at 10×100 GeV. The check fails in both setups. DJANGOH
