@@ -28,7 +28,19 @@ INCLUSIVE_DIS_PDFSETS = "sim_output/inclusive_dis/pdfsets"
 # generator: alpha of its matrix element (the reference is integrated with both)
 INCLUSIVE_DIS_GENERATORS = {"pythia8": "fixed", "sherpa": "fixed", "herwig": "running", "djangoh": "fixed"}
 # samples that are shown next to the reference but not checked against it: with QED radiation
-INCLUSIVE_DIS_INFORMATION = {"djangoh_rad": "fixed", "pythia8_rad": "fixed", "herwig_rad": "running"}
+INCLUSIVE_DIS_INFORMATION = {"djangoh_rad": "fixed", "pythia8_rad": "fixed", "herwig_rad": "running",
+                             "pythia6": "fixed"}
+# PYTHIA 6 (pythiaeRHIC): switch for radiative corrections (RADGEN). Both samples are for information:
+# its standard EIC set-up is not the leading-order quark-parton model (README.md).
+INCLUSIVE_DIS_PYTHIA6 = {"pythia6": 0, "pythia6_rad": 1}
+# RADGEN is run on request only (--config INCLUSIVE_DIS_RADGEN=on): it does not return at 10x100 GeV for
+# y below 0.05, and its cross section is not understood (README.md). Its generation is stopped after
+# INCLUSIVE_DIS_RADGEN_TIMEOUT seconds.
+if str(config.get("INCLUSIVE_DIS_RADGEN", "off")).lower() in ("on", "1", "true", "yes"):
+    INCLUSIVE_DIS_INFORMATION["pythia6_rad"] = "fixed"
+INCLUSIVE_DIS_RADGEN_TIMEOUT = int(config.get("INCLUSIVE_DIS_RADGEN_TIMEOUT", 3600))
+# RADGEN's lookup table ends at these limits (radgen.inc: y < 0.95; the table refuses x below 1e-7)
+INCLUSIVE_DIS_PYTHIA6_YMAX = 0.95
 # Pythia 8: the electron's parton distribution and photon emission from leptons in the space-like and the
 # time-like shower. With QED radiation only the time-like one is on: with the electron's distribution
 # Pythia does not sample the cross section (README.md).
@@ -78,6 +90,7 @@ wildcard_constraints:
     DJANGOH="|".join(INCLUSIVE_DIS_DJANGOH),
     PYTHIA8="|".join(INCLUSIVE_DIS_PYTHIA8),
     HERWIG="|".join(INCLUSIVE_DIS_HERWIG),
+    PYTHIA6="|".join(INCLUSIVE_DIS_PYTHIA6),
     ALPHA="fixed|running",
 
 
@@ -302,6 +315,89 @@ EOF
 """
 
 
+rule inclusive_dis_pythia6:
+    """PYTHIA 6 as pythiaeRHIC (pythia6-eic) with the steering file it ships for ep without radiative
+    corrections (STEER-FILES-Orig/input.data_noradcor.eic: MSEL = 2 with MSTP(14) = 30, i.e. direct,
+    VMD and anomalous photon processes), the setup's beams and LHAPDF set, and cuts on x, y, Q2 of the
+    scattered electron. `pythia6_rad` has RADGEN on: a first run tabulates the corrections
+    (radgen/xytab1unp.dat), the second generates. Its text output goes to HepMC3 through eic-smear.
+    The random numbers start from PYTHIA's built-in seed. Both samples are for information, and
+    `pythia6_rad` is made only with --config INCLUSIVE_DIS_RADGEN=on."""
+    input:
+        pdfsets=f"{INCLUSIVE_DIS_PDFSETS}/sets.txt",
+        macro=f"{INCLUSIVE_DIS_DIR}/pythia6/convert.C",
+    output:
+        hepmc=temp("sim_output/inclusive_dis/{SETUP}/{PYTHIA6}/events.hepmc"),
+        info="sim_output/inclusive_dis/{SETUP}/{PYTHIA6}/sample.json",
+        card="sim_output/inclusive_dis/{SETUP}/{PYTHIA6}/steer.txt",
+    log:
+        "logs/inclusive_dis/{SETUP}/{PYTHIA6}.log",
+    params:
+        dir="sim_output/inclusive_dis/{SETUP}/{PYTHIA6}",
+        setup=inclusive_dis_setup,
+        q2min=inclusive_dis_q2min,
+        ymin=lambda w: INCLUSIVE_DIS_Q2_MARGIN * INCLUSIVE_DIS_SETUPS[w.SETUP]["y"][0],
+        ymax=INCLUSIVE_DIS_PYTHIA6_YMAX,
+        radcor=lambda w: INCLUSIVE_DIS_PYTHIA6[w.PYTHIA6],
+        pdfsets=INCLUSIVE_DIS_PDFSETS,
+        nevents=INCLUSIVE_DIS_N_EVENTS,
+        timeout=INCLUSIVE_DIS_RADGEN_TIMEOUT,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
+log=$PWD/{log}
+macro=$PWD/{input.macro}
+pdf=$(sed -n 's/^SetIndex: *//p' {params.pdfsets}/{params.setup[pdf]}/{params.setup[pdf]}.info)
+template=$(dirname "$(dirname "$(realpath "$(command -v pythiaeRHIC)")")")/share/pythia6-eic/STEER-FILES-Orig/input.data_noradcor.eic
+# lines 1 to 9 of the steering file: output, lepton, beam energies, events, x, y, Q2, F2 model, radiative corrections
+steer() {{
+  sed -e "1s/.*/$1  ! output file name/" \
+      -e "3s/.*/{params.setup[hbeam]}, {params.setup[ebeam]}  ! proton and electron beam energy/" \
+      -e "4s/.*/$2,100  ! number of events/" \
+      -e "5s/.*/1e-07, 0.99  ! xmin and xmax/" \
+      -e "6s/.*/{params.ymin}, {params.ymax}  ! ymin and ymax/" \
+      -e "7s/.*/{params.q2min}, 1000000  ! Q2min and Q2max/" \
+      -e "9s/.*/$3  ! radiative corrections: 0 no, 1 yes, 2 make the lookup table/" \
+      -e "s/^MSTP(51)=.*/MSTP(51)=$pdf/" -e "s/^MSTP(52)=.*/MSTP(52)=2/" "$template"
+}}
+cd {params.dir}
+rm -rf radgen events.txt events.root events.hepmc table.txt
+if [ {params.radcor} = 1 ]; then
+  mkdir radgen
+  steer table.txt 1000 2 > table_steer.txt
+  pythiaeRHIC < table_steer.txt > $log 2>&1
+else
+  : > $log
+fi
+steer events.txt {params.nevents} {params.radcor} > steer.txt
+if [ {params.radcor} = 1 ]; then
+  if ! timeout {params.timeout} pythiaeRHIC < steer.txt >> $log 2>&1; then
+    echo "pythiaeRHIC with RADGEN did not finish within {params.timeout} s (INCLUSIVE_DIS_RADGEN_TIMEOUT): $(grep -c '^   0  ' events.txt) of {params.nevents} events written" | tee -a $log >&2
+    rm -f events.txt
+    exit 1
+  fi
+else
+  pythiaeRHIC < steer.txt >> $log 2>&1
+fi
+root -l -b -q "$macro(\\"events.txt\\", \\".\\", 1)" >> $log 2>&1
+rm -f events.txt
+root -l -b -q "$macro(\\"events.txt\\", \\".\\", 2)" >> $log 2>&1
+rm -f events.root
+python3 - "$log" {params.nevents} {wildcards.PYTHIA6} > sample.json <<'EOF'
+import json, re, sys
+text = open(sys.argv[1], errors="replace").read()
+sigma = re.findall(r"I\\s+0 All included subprocesses\\s+I\\s+(\\d+)\\s+(\\d+) I\\s+([0-9.D+-]+) I", text)[-1]
+version = re.search(r"This is PYTHIA version ([0-9.]+)", text)
+failed = re.search(r"Fraction of events that fail fragmentation cuts =\\s*([0-9.]+)", text)
+millibarn = float(sigma[2].replace("D", "e"))
+# PYSTAT gives no error: the statistical one of the accepted points
+print(json.dumps({{"generator": sys.argv[3], "version": version.group(1) if version else "unknown",
+                  "cross_section_nb": 1e6 * millibarn, "cross_section_error_nb": 1e6 * millibarn / int(sigma[0]) ** 0.5,
+                  "events": int(sys.argv[2]), "fragmentation_failures": float(failed.group(1)) if failed else None}}, indent=1))
+EOF
+"""
+
+
 rule inclusive_dis_djangoh:
     """DJANGOH (HERACLES, LEPTO, JETSET): neutral current with the setup's LHAPDF set. `djangoh` is the Born
     cross section (GSW-PARAM: no corrections, only the non-radiative channel); `djangoh_rad` has the
@@ -499,6 +595,8 @@ rule inclusive_dis_versions:
   echo "Sherpa: $(Sherpa --version 2>&1 | tail -n 1)"
   echo "Herwig: $(ls -d "$(dirname "$(realpath "$(command -v Herwig)")")/.." | xargs realpath | xargs basename)"
   echo "DJANGOH: $(basename "$(dirname "$(dirname "$(realpath "$(command -v djangoh)")")")")"
+  echo "PYTHIA 6 (pythiaeRHIC, RADGEN): $(basename "$(dirname "$(dirname "$(realpath "$(command -v pythiaeRHIC)")")")")"
+  echo "eic-smear: $(basename "$(dirname "$(dirname "$(realpath "$(command -v eic-smear)")")")")"
   echo "LHAPDF: $(lhapdf-config --version)"
   echo "Reference: benchmarks/inclusive_dis/scripts/dis_reference.py, numpy $(python3 -c 'import numpy; print(numpy.__version__)')"
   echo "Rivet: $(rivet --version 2>&1 | head -n 1)"

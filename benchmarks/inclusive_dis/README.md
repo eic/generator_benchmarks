@@ -33,6 +33,8 @@ setups.yml ─┬─ Pythia 8  (pythia8/dis.cc) ─────────┐
 | `djangoh` | HERACLES Born cross section, LEPTO and JETSET for the hadronic final state | α(0) | `GSW-PARAM 2 0 0 0 0 0 0 0 0 0 0` (no corrections), only the non-radiative channel, `STRUCTFUNC 0 2 <LHAPDF id>`, `FLONG 0` (finding 7) |
 | `pythia8_rad` | `pythia8` with photon emission from the electron in the time-like shower; **not checked** | α(0) | `TimeShower:QEDshowerByL = on`; the electron's parton distribution and the space-like QED shower stay off (finding 9) |
 | `herwig_rad` | `herwig` with Herwig's default parton distribution for the electron (`LeptonLeptonPDF`): collinear photons before the hard process; **not checked** | running | `e-:PDF` left at `/Herwig/Partons/LeptonPDF` (findings 4, 9) |
+| `pythia6` | PYTHIA 6.428 as `pythiaeRHIC` (pythia6-eic) with the steering file it ships for ep (`STEER-FILES-Orig/input.data_noradcor.eic`: `MSEL = 2`, `MSTP(14) = 30`, i.e. direct, VMD and anomalous photon processes, diffraction, its EIC tune); **not checked** | PYTHIA 6's | beams, `MSTP(51)` = LHAPDF id with `MSTP(52) = 2`, cuts 10⁻⁷ < x < 0.99, 0.9 y_min < y < 0.95, Q² > 0.9 Q²_min of the scattered electron (finding 10) |
+| `pythia6_rad` | the same with RADGEN (switch for radiative corrections 1, after a run with 2 that makes its lookup table); **not checked, and only made with `--config INCLUSIVE_DIS_RADGEN=on`** | | as `pythia6` (finding 10) |
 | `djangoh_rad` | the same with leptonic QED radiation; **not checked** | α(0) in the Born term, running in the corrections | `GSW-PARAM 2 1 3 1 0 0 2 0 0 0 0` (DJANGOH's defaults), channels: non-radiative, initial-state, final-state, Compton (finding 8) |
 
 All use one LHAPDF set for the proton (`pdf` of the setup), no QED radiation from the lepton
@@ -93,6 +95,7 @@ Rivet 4.1.5), NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
 | | DJANGOH | 41.17 ± 0.14 | 41.13 | 1.001 ± 0.003 | −1.5 % | 0 | 0 |
 | | DJANGOH with QED radiation (not checked) | 44.66 ± 0.15 | 41.13 | 1.086 ± 0.004 | +40 % (y > 0.45) | 41 % | 26 % |
 | | Pythia 8 with QED radiation (not checked) | 40.16 ± 0.14 | 41.13 | 0.977 ± 0.003 | −11.7 % (highest x) | 23 % | 6.7 % |
+| | PYTHIA 6 (not checked) | 43.48 ± 0.15 | 41.13 | 1.057 ± 0.004 | +9.7 % (x < 0.013) | – | – |
 | | Herwig 7 with QED radiation (not checked) | 43.93 ± 0.15 | 43.55 | 1.009 ± 0.004 | −15.9 % (highest x) | 21 % | 14.5 % |
 | `ep_18x275` | Pythia 8 | 63.96 ± 0.24 | 64.18 | 0.997 ± 0.004 | −1.2 % | 16.9 % | 0.5 % |
 | | Sherpa | 64.40 ± 0.24 | 64.18 | 1.003 ± 0.004 | −11.4 % (y > 0.45) | 5.7 % | 4.1 % |
@@ -100,6 +103,7 @@ Rivet 4.1.5), NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
 | | DJANGOH | 64.21 ± 0.22 | 64.18 | 1.001 ± 0.003 | +1.5 % | 0 | 0 |
 | | DJANGOH with QED radiation (not checked) | 73.99 ± 0.25 | 64.18 | 1.153 ± 0.004 | +47 % (y > 0.45) | 45 % | 29 % |
 | | Pythia 8 with QED radiation (not checked) | 63.60 ± 0.23 | 64.18 | 0.991 ± 0.004 | −4.9 % (y < 0.05) | 29 % | 6.9 % |
+| | PYTHIA 6 (not checked) | 69.07 ± 0.23 | 64.18 | 1.076 ± 0.004 | +12.0 % (x < 0.003) | – | – |
 | | Herwig 7 with QED radiation (not checked) | 71.18 ± 0.26 | 68.05 | 1.046 ± 0.004 | +11.0 % (y > 0.45) | 24 % | 15.7 % |
 
 32 of 42 checks pass (26 of 34 without DJANGOH, whose two failures are finding 7); the samples with
@@ -175,6 +179,39 @@ result is **fail** by design until the items below are resolved.
      finding 4 kept for comparison.
 
    † separate runs of 20000 events, not the benchmark's samples.
+10. **PYTHIA 6 and RADGEN** (`pythiaeRHIC`; information, not a check). The container also has
+    BeAGLE 1.03.02, which needs FLUKA at run time; FLUKA is not in the container (licence), so there
+    is no BeAGLE sample.
+    - **PYTHIA 6 without radiative corrections** is 1.057 ± 0.004 (10×100) and 1.076 ± 0.004 (18×275)
+      of the leading-order reference, rising towards low x (+10 % and +12 % in the lowest group of
+      bins) and falling to +2 % and +3 % at the highest x. Its EIC steering is not the quark-parton
+      model: 11 % of the events at 18×275 GeV are not `q γ* → q` (subprocess 99) but resolved-photon,
+      diffractive and first-order processes†. That is why it is not checked. Its text output is
+      converted with eic-smear (`BuildTree`, `TreeToHepMC`), which writes no `GenPdfInfo`: there is
+      no recorded hard process to compare the electron with. Four-momentum is conserved (at most
+      2·10⁻⁵ of the cross section off by 10⁻⁴ √s). Mean charged multiplicity 8.5 and 11.2.
+    - **RADGEN's cross section is not understood.** At 18×275 GeV (100000 events, run with
+      `INCLUSIVE_DIS_RADGEN=on`)† PYTHIA reports 184.9 nb for the radiative sample against 79.6 nb
+      without, and the fiducial cross section is 2.205 ± 0.008 of the Born reference: 2.60 for
+      y < 0.05, 2.41, 2.26, 2.01, and 1.59 for y > 0.45. DJANGOH's correction in the same bins is
+      0.93, 1.06, 1.16, 1.24, 1.47 (finding 8): half the size at high y and of the opposite trend.
+      The factor RADGEN stores per event (`SigRadCor`) has a mean of 2.2 and lies between 0.8 and
+      7.5; 78 % of the events have a radiated photon. Whether the cross section PYTHIA prints is
+      the right normalisation of a RADGEN sample, and what the tabulated correction contains
+      (RADGEN prints "Radiative corrections for photoproduction (xmin=1.e-09)" and "Elastic and
+      quesielastric contributions set to ZERO"), could not be found out from the container, which
+      has neither RADGEN's source nor its documentation.
+    - **RADGEN does not return at 10×100 GeV** with the benchmark's cuts: the run stops producing
+      events after 3060 (y > 0.009) at full CPU, after 450 with y > 0.02†, after 164 with
+      `CKIN(77) = 1.2`†, and completes 20000 events only with y > 0.05†, which is inside the fiducial
+      range. At 18×275 GeV 100000 events completed in 33 minutes (the sample without RADGEN takes 3).
+    - RADGEN's table refuses x below 10⁻⁷ and y above 0.95 (`radgen.inc`), so both PYTHIA 6 samples are
+      generated up to y = 0.95, the upper edge of the fiducial range.
+    - For these reasons `pythia6_rad` is not part of the default selection. With
+      `--config INCLUSIVE_DIS_RADGEN=on` its generation is stopped after `INCLUSIVE_DIS_RADGEN_TIMEOUT`
+      seconds (default 3600) and the rule then fails with the number of events written.
+
+    † separate runs, not the benchmark's default samples.
 
 Not established: which step moves the electron in the remaining 2–4 % of Herwig's and Sherpa's events. Both were tried without their
 shower; Herwig 7.3.0 then stops on an assertion (`ThreeVector::unit`) and Sherpa 3.0.5 on colour
@@ -205,6 +242,8 @@ snakemake --cores 1 inclusive_dis_check                              # non-zero 
 | --- | --- | --- |
 | `INCLUSIVE_DIS_SETUPS` | `ci` | `ci`, `all`, or a comma-separated list of setups |
 | `INCLUSIVE_DIS_N_EVENTS` | 100000 | events per sample |
+| `INCLUSIVE_DIS_RADGEN` | `off` | `on` adds `pythia6_rad` (PYTHIA 6 with RADGEN; finding 10) |
+| `INCLUSIVE_DIS_RADGEN_TIMEOUT` | 3600 | seconds after which RADGEN's generation is stopped |
 | `INCLUSIVE_DIS_SEED` | `BENCHMARK_RNG_SEED` or 1 | random seed |
 | `INCLUSIVE_DIS_REFERENCE_POINTS` | 1000 | grid points per dimension of the reference |
 

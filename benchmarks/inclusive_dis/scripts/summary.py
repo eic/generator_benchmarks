@@ -13,7 +13,8 @@ from pathlib import Path
 
 LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7", "djangoh": "DJANGOH",
          "djangoh_rad": "DJANGOH with QED radiation", "pythia8_rad": "Pythia 8 with QED radiation",
-         "herwig_rad": "Herwig 7 with QED radiation"}
+         "herwig_rad": "Herwig 7 with QED radiation", "pythia6": "PYTHIA 6",
+         "pythia6_rad": "PYTHIA 6 with RADGEN"}
 
 
 def main():
