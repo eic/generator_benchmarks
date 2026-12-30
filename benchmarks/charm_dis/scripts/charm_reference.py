@@ -35,8 +35,8 @@ alpha is alpha(0), or with --alpha running the parametrisation Pythia and ThePEG
 (dis_reference.py). The outer integration is the midpoint rule in (ln Q2, ln y), the inner one
 Gauss-Legendre in ln xi; both are repeated with half the points as a check.
 
-  charm_reference.py --ebeam 10 --hbeam 100 --pdf NNPDF31_nnlo_pch_as_0118_nf_3 --pdf-zm NNPDF31_nnlo_as_0118_mc \
-                     --mc 1.51 --q2 10 1000 --y 0.01 0.95 --w2 10 --generated-q2 9 --binning binning.json --output reference.json
+  charm_reference.py --ebeam 10 --hbeam 100 --pdf CT14nlo_NF3 --pdf-zm NNPDF31_nnlo_as_0118_mc \
+                     --mc 1.3 --q2 10 1000 --y 0.01 0.95 --w2 10 --generated-q2 9 --binning binning.json --output reference.json
 """
 import argparse
 import json
@@ -176,7 +176,7 @@ def main():
     parser.add_argument("--hbeam", type=float, help="proton beam energy [GeV]")
     parser.add_argument("--pdf", help="LHAPDF set (member 0) of the gluon and alpha_s of bgf")
     parser.add_argument("--pdf-zm", help="LHAPDF set (member 0) of the charm distribution of zm")
-    parser.add_argument("--mc", type=float, default=1.51, help="charm mass [GeV]")
+    parser.add_argument("--mc", type=float, default=1.3, help="charm mass [GeV]")
     parser.add_argument("--scale-factor", type=float, default=4.0, help="mu^2 = Q^2 + this * m_c^2")
     parser.add_argument("--q2", type=float, nargs=2, metavar=("MIN", "MAX"), help="[GeV^2]")
     parser.add_argument("--y", type=float, nargs=2, metavar=("MIN", "MAX"))

@@ -79,12 +79,10 @@ wildcard_constraints:
 
 
 rule charm_dis_pdfsets:
-    """The three-flavour sets, next to the sets of the inclusive benchmark. The container does not
-    have them: this is the one rule that downloads (scripts/ffns_pdfset.sh), and only what the
-    container lacks."""
+    """The three-flavour sets, next to the sets of the inclusive benchmark and like them linked from
+    the container (pdfsets.sh of the inclusive benchmark); nothing is downloaded."""
     input:
-        script=f"{CHARM_DIS_DIR}/scripts/ffns_pdfset.sh",
-        link=f"{INCLUSIVE_DIS_DIR}/scripts/pdfsets.sh",
+        script=f"{INCLUSIVE_DIS_DIR}/scripts/pdfsets.sh",
         inclusive=f"{INCLUSIVE_DIS_PDFSETS}/sets.txt",
     output:
         done="sim_output/charm_dis/pdfsets.txt",
@@ -93,7 +91,7 @@ rule charm_dis_pdfsets:
         sets=" ".join(sorted({s["pdf_ffns"] for s in CHARM_DIS_SETUPS.values()})),
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
-bash {input.script} {input.link} {params.dir} {params.sets} > {output.done}.tmp
+bash {input.script} {params.dir} {params.sets} > {output.done}.tmp
 mv {output.done}.tmp {output.done}
 """
 
