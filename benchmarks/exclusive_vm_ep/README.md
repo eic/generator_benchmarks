@@ -116,6 +116,10 @@ All 16 setups, 100000 events per sample, seed 1, from a clean tree in
 cores.
 **189 of 210 checks pass, 21 fail, none in error.**
 
+The figures of this run are in `snapshots/2026-12-29/`; `snapshots/` has one
+subdirectory per run, named by its date, so that later runs are added next to
+earlier ones.
+
 Ratios to eSTARlight of σ(γ\*p) in the window (**bold**: outside 0.5–2):
 
 | setup | eSTARlight [nb] | Sartre | Sartre, no corr. | lAger | lAger, threshold |
@@ -164,18 +168,18 @@ stat. ± syst.; references in `hera.yml`):
 | Υ δ | 1.2 ± 0.8 (ZEUS) | 0.83 | | | 0.86 |
 | Υ b [GeV⁻²] | 4.3 +2.0 −1.3 +0.5 −0.6 (ZEUS) | 3.84 | | | 4.70 |
 
-![σ(γp → Vp) against W in photoproduction](figures/photoproduction.png)
+![σ(γp → Vp) against W in photoproduction](snapshots/2026-12-29/photoproduction.png)
 
 *σ(γp → Vp), Q² < 0.01 GeV², against W for ρ, φ, J/ψ and Υ: eSTARlight (orange),
 Sartre with and without corrections (blue, light blue), lAger (green);
 triangles 10×100, circles 18×275.*
 
-![J/ψ electroproduction at 18×275](figures/ep_jpsi_18x275_dis.png)
+![J/ψ electroproduction at 18×275](snapshots/2026-12-29/ep_jpsi_18x275_dis.png)
 
 *`ep_jpsi_18x275_dis`: σ(γ\*p) against W and Q² (ZEUS points at W = 90 GeV in
 black) and dσ/d|t|.*
 
-![φ photoproduction at 18×275](figures/ep_phi_18x275_photo.png)
+![φ photoproduction at 18×275](snapshots/2026-12-29/ep_phi_18x275_photo.png)
 
 *`ep_phi_18x275_photo`.*
 
