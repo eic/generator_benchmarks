@@ -27,8 +27,18 @@ INCLUSIVE_DIS_RIVET = "sim_output/inclusive_dis/rivet"
 INCLUSIVE_DIS_PDFSETS = "sim_output/inclusive_dis/pdfsets"
 # generator: alpha of its matrix element (the reference is integrated with both)
 INCLUSIVE_DIS_GENERATORS = {"pythia8": "fixed", "sherpa": "fixed", "herwig": "running", "djangoh": "fixed"}
-# samples that are shown next to the reference but not checked against it: DJANGOH with QED radiation
-INCLUSIVE_DIS_INFORMATION = {"djangoh_rad": "fixed"}
+# samples that are shown next to the reference but not checked against it: with QED radiation
+INCLUSIVE_DIS_INFORMATION = {"djangoh_rad": "fixed", "pythia8_rad": "fixed", "herwig_rad": "running"}
+# Pythia 8: the electron's parton distribution and photon emission from leptons in the space-like and the
+# time-like shower. With QED radiation only the time-like one is on: with the electron's distribution
+# Pythia does not sample the cross section (README.md).
+INCLUSIVE_DIS_PYTHIA8 = {
+    "pythia8": {"lepton_pdf": "off", "isr": "off", "fsr": "off"},
+    "pythia8_rad": {"lepton_pdf": "off", "isr": "off", "fsr": "on"},
+}
+# Herwig 7: the electron's parton distribution. NoPDF: none; LeptonPDF: Herwig's default (LeptonLeptonPDF),
+# with which the electron radiates collinear photons before the hard process.
+INCLUSIVE_DIS_HERWIG = {"herwig": "NoPDF", "herwig_rad": "LeptonPDF"}
 # DJANGOH: GSW-PARAM (electroweak scheme and corrections), integration and sampling of the channels
 # (non-radiative, initial-state, final-state and Compton radiation from the lepton, quarkonic radiation)
 INCLUSIVE_DIS_DJANGOH = {
@@ -66,6 +76,8 @@ wildcard_constraints:
     SETUP="|".join(re.escape(k) for k in INCLUSIVE_DIS_SETUPS),
     GENERATOR="|".join(list(INCLUSIVE_DIS_GENERATORS) + list(INCLUSIVE_DIS_INFORMATION)),
     DJANGOH="|".join(INCLUSIVE_DIS_DJANGOH),
+    PYTHIA8="|".join(INCLUSIVE_DIS_PYTHIA8),
+    HERWIG="|".join(INCLUSIVE_DIS_HERWIG),
     ALPHA="fixed|running",
 
 
@@ -103,22 +115,24 @@ rule inclusive_dis_pythia8:
     """Pythia 8: t-channel photon and Z exchange (WeakBosonExchange:ff2ff(t:gmZ)) with the shower set-up
     of its DIS examples. Four of its defaults are replaced so that the leading-order cross section is the
     one of the reference (README.md): factorisation scale, the lower limits on the mass and on the
-    transverse momentum of the hard process, and the running of alpha."""
+    transverse momentum of the hard process, and the running of alpha. `pythia8` has no QED radiation
+    from the electron; `pythia8_rad` (for information) has photon emission from it in the time-like shower."""
     input:
         exe="sim_output/inclusive_dis/pythia8/dis",
         pdfsets=f"{INCLUSIVE_DIS_PDFSETS}/sets.txt",
     output:
-        hepmc=temp("sim_output/inclusive_dis/{SETUP}/pythia8/events.hepmc"),
-        info="sim_output/inclusive_dis/{SETUP}/pythia8/sample.json",
-        card="sim_output/inclusive_dis/{SETUP}/pythia8/dis.cmnd",
+        hepmc=temp("sim_output/inclusive_dis/{SETUP}/{PYTHIA8}/events.hepmc"),
+        info="sim_output/inclusive_dis/{SETUP}/{PYTHIA8}/sample.json",
+        card="sim_output/inclusive_dis/{SETUP}/{PYTHIA8}/dis.cmnd",
     log:
-        "logs/inclusive_dis/{SETUP}/pythia8.log",
+        "logs/inclusive_dis/{SETUP}/{PYTHIA8}.log",
     params:
         setup=inclusive_dis_setup,
         q2min=inclusive_dis_q2min,
         pdfsets=INCLUSIVE_DIS_PDFSETS,
         nevents=INCLUSIVE_DIS_N_EVENTS,
         seed=INCLUSIVE_DIS_SEED,
+        qed=lambda w: INCLUSIVE_DIS_PYTHIA8[w.PYTHIA8],
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 cat > {output.card} <<EOF
@@ -130,9 +144,9 @@ Beams:eB = {params.setup[ebeam]}
 WeakBosonExchange:ff2ff(t:gmZ) = on
 PhaseSpace:Q2Min = {params.q2min}
 PDF:pSet = LHAGrid1:$PWD/{params.pdfsets}/{params.setup[pdf]}/{params.setup[pdf]}_0000.dat
-PDF:lepton = off
-TimeShower:QEDshowerByL = off
-SpaceShower:QEDshowerByL = off
+PDF:lepton = {params.qed[lepton_pdf]}
+TimeShower:QEDshowerByL = {params.qed[fsr]}
+SpaceShower:QEDshowerByL = {params.qed[isr]}
 SpaceShower:dipoleRecoil = on
 SpaceShower:pTmaxMatch = 2
 ! replaced defaults (README.md)
@@ -216,22 +230,24 @@ EOF
 rule inclusive_dis_herwig:
     """Herwig 7: MEDISNC at leading order with the angular-ordered shower, the setup's PDF set for the
     matrix element, the shower and the remnant, and no upper limit on Q2 (its default is 100 GeV2).
-    Its alpha runs."""
+    Its alpha runs. `herwig` has no parton distribution for the electron; `herwig_rad` (for information)
+    has Herwig's default one, with which the electron radiates before the hard process."""
     input:
         pdfsets=f"{INCLUSIVE_DIS_PDFSETS}/sets.txt",
     output:
-        hepmc=temp("sim_output/inclusive_dis/{SETUP}/herwig/events.hepmc"),
-        info="sim_output/inclusive_dis/{SETUP}/herwig/sample.json",
-        card="sim_output/inclusive_dis/{SETUP}/herwig/DIS.in",
+        hepmc=temp("sim_output/inclusive_dis/{SETUP}/{HERWIG}/events.hepmc"),
+        info="sim_output/inclusive_dis/{SETUP}/{HERWIG}/sample.json",
+        card="sim_output/inclusive_dis/{SETUP}/{HERWIG}/DIS.in",
     log:
-        "logs/inclusive_dis/{SETUP}/herwig.log",
+        "logs/inclusive_dis/{SETUP}/{HERWIG}.log",
     params:
-        dir="sim_output/inclusive_dis/{SETUP}/herwig",
+        dir="sim_output/inclusive_dis/{SETUP}/{HERWIG}",
         setup=inclusive_dis_setup,
         q2min=inclusive_dis_q2min,
         pdfsets=INCLUSIVE_DIS_PDFSETS,
         nevents=INCLUSIVE_DIS_N_EVENTS,
         seed=INCLUSIVE_DIS_SEED,
+        lepton_pdf=lambda w: INCLUSIVE_DIS_HERWIG[w.HERWIG],
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
@@ -253,9 +269,9 @@ create ThePEG::LHAPDF BenchmarkPDF ThePEGLHAPDF.so
 set BenchmarkPDF:PDFName {params.setup[pdf]}
 set BenchmarkPDF:RemnantHandler HadronRemnants
 set /Herwig/Particles/p+:PDF BenchmarkPDF
-# no parton distribution for the electron: with the default (LeptonLeptonPDF) it radiates before
-# the hard process
-set /Herwig/Particles/e-:PDF /Herwig/Partons/NoPDF
+# the electron's parton distribution: with the default (LeptonPDF, a LeptonLeptonPDF) it radiates
+# before the hard process; NoPDF for the sample that is checked
+set /Herwig/Particles/e-:PDF /Herwig/Partons/{params.lepton_pdf}
 set /Herwig/Partons/EPExtractor:SecondPDF BenchmarkPDF
 set /Herwig/Shower/ShowerHandler:PDFB BenchmarkPDF
 cd /Herwig/MatrixElements/

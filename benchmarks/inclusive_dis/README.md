@@ -31,10 +31,13 @@ setups.yml ─┬─ Pythia 8  (pythia8/dis.cc) ─────────┐
 | `sherpa` | `11 93 -> 11 93`, Amegic, default (METS) scale | α(0) (`EW_SCHEME: alpha0`) | no QED radiation (`YFS`, `ME_QED`), no multiple interactions (finding 3) |
 | `herwig` | `MEDISNC`, angular-ordered shower | running | no upper Q² limit, no parton distribution for the electron (finding 4) |
 | `djangoh` | HERACLES Born cross section, LEPTO and JETSET for the hadronic final state | α(0) | `GSW-PARAM 2 0 0 0 0 0 0 0 0 0 0` (no corrections), only the non-radiative channel, `STRUCTFUNC 0 2 <LHAPDF id>`, `FLONG 0` (finding 7) |
+| `pythia8_rad` | `pythia8` with photon emission from the electron in the time-like shower; **not checked** | α(0) | `TimeShower:QEDshowerByL = on`; the electron's parton distribution and the space-like QED shower stay off (finding 9) |
+| `herwig_rad` | `herwig` with Herwig's default parton distribution for the electron (`LeptonLeptonPDF`): collinear photons before the hard process; **not checked** | running | `e-:PDF` left at `/Herwig/Partons/LeptonPDF` (findings 4, 9) |
 | `djangoh_rad` | the same with leptonic QED radiation; **not checked** | α(0) in the Born term, running in the corrections | `GSW-PARAM 2 1 3 1 0 0 2 0 0 0 0` (DJANGOH's defaults), channels: non-radiative, initial-state, final-state, Compton (finding 8) |
 
 All use one LHAPDF set for the proton (`pdf` of the setup), no QED radiation from the lepton
-(`djangoh_rad` excepted), and start at 0.9 times the lower Q² edge of the fiducial range. DJANGOH has
+(the three `_rad` samples excepted; Herwig's shower has its default `Interactions QEDQCD` in both of
+its samples), and start at 0.9 times the lower Q² edge of the fiducial range. DJANGOH has
 no cut on Q² alone that works in both modes: with `ICUT = 2` (Q² and W) its radiative integration stops
 on a NaN, so both samples use `ICUT = 3` with Q², y and W of the scattered lepton from 0.9 times the
 fiducial lower edges of Q², y and W² and y up to 1. DJANGOH's random numbers start from a built-in
@@ -74,8 +77,8 @@ scattered electron (Rivet analysis `MC_EIC_DIS`):
 
 A check passes when its range is reached within two standard errors. The two `electron` checks
 compare with what each generator writes into its event record; the recorded scale is the generator's
-factorisation scale, which need not be Q². `djangoh_rad` goes through the same analysis and is drawn
-with open markers, but its numbers are not checks: the reference is the Born cross section.
+factorisation scale, which need not be Q². The `_rad` samples go through the same analysis and are drawn
+with open markers, but their numbers are not checks: the reference is the Born cross section.
 
 ## Findings
 
@@ -89,13 +92,18 @@ Rivet 4.1.5), NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
 | | Herwig 7 | 43.85 ± 0.15 | 43.55 | 1.007 ± 0.003 | −3.6 % (highest x) | 3.9 % | 2.9 % |
 | | DJANGOH | 41.17 ± 0.14 | 41.13 | 1.001 ± 0.003 | −1.5 % | 0 | 0 |
 | | DJANGOH with QED radiation (not checked) | 44.66 ± 0.15 | 41.13 | 1.086 ± 0.004 | +40 % (y > 0.45) | 41 % | 26 % |
+| | Pythia 8 with QED radiation (not checked) | 40.16 ± 0.14 | 41.13 | 0.977 ± 0.003 | −11.7 % (highest x) | 23 % | 6.7 % |
+| | Herwig 7 with QED radiation (not checked) | 43.93 ± 0.15 | 43.55 | 1.009 ± 0.004 | −15.9 % (highest x) | 21 % | 14.5 % |
 | `ep_18x275` | Pythia 8 | 63.96 ± 0.24 | 64.18 | 0.997 ± 0.004 | −1.2 % | 16.9 % | 0.5 % |
 | | Sherpa | 64.40 ± 0.24 | 64.18 | 1.003 ± 0.004 | −11.4 % (y > 0.45) | 5.7 % | 4.1 % |
 | | Herwig 7 | 69.08 ± 0.25 | 68.05 | 1.015 ± 0.004 | +4.3 % | 4.1 % | 2.2 % |
 | | DJANGOH | 64.21 ± 0.22 | 64.18 | 1.001 ± 0.003 | +1.5 % | 0 | 0 |
 | | DJANGOH with QED radiation (not checked) | 73.99 ± 0.25 | 64.18 | 1.153 ± 0.004 | +47 % (y > 0.45) | 45 % | 29 % |
+| | Pythia 8 with QED radiation (not checked) | 63.60 ± 0.23 | 64.18 | 0.991 ± 0.004 | −4.9 % (y < 0.05) | 29 % | 6.9 % |
+| | Herwig 7 with QED radiation (not checked) | 71.18 ± 0.26 | 68.05 | 1.046 ± 0.004 | +11.0 % (y > 0.45) | 24 % | 15.7 % |
 
-32 of 42 checks pass (26 of 34 without DJANGOH, whose two failures are finding 7); the benchmark
+32 of 42 checks pass (26 of 34 without DJANGOH, whose two failures are finding 7); the samples with
+QED radiation add no check and change no number of the others. The benchmark
 result is **fail** by design until the items below are resolved.
 
 1. **Pythia 8 defaults do not give the leading-order DIS cross section.** At 10×100 GeV, with only
@@ -146,6 +154,27 @@ result is **fail** by design until the items below are resolved.
    the boson vertex, in 26–29 % its Q². These numbers contain the photon self energy
    (`LPARIN(7) = 2`) and no weak corrections or quark radiation. 0.8 % and 0.6 % of the sampled events
    got no hadronic final state and are not in the sample.
+9. **Pythia 8 and Herwig 7 with QED radiation** (information, not a check; leading-logarithmic
+   photon emission, not the O(α) calculation of DJANGOH):
+   - **Pythia 8, time-like emission from the electron only**: 0.977 ± 0.003 and 0.991 ± 0.004 of the
+     Born reference (the Born sample: 0.991, 0.997), −11.7 % at the highest x at 10×100 GeV, −4.9 % at
+     y < 0.05 at 18×275 GeV; the electron's Q² is shifted in 6.7 % and 6.9 % of the cross section
+     (0.4–0.5 % without). There is no rise at high y: that comes from initial-state radiation.
+     Four-momentum is not conserved to 10⁻⁴ √s in 1.6 % of the fiducial cross section at 10×100 GeV
+     (none at 18×275 GeV, none in the Born sample).
+   - **Pythia 8 with the electron's parton distribution (`PDF:lepton = on`, with or without the
+     space-like QED shower and `dipoleRecoil`) does not sample the cross section**: at 18×275 GeV†
+     47 ± 5 nb and 47 ± 9 nb for two seeds and 46 ± 5 nb without `dipoleRecoil`, against 86.5 ± 0.4 nb
+     at Born level in the same generation range, with "maximum for cross section violated" and
+     2.7·10⁷ trials for 20000 events. Initial-state radiation is therefore not in `pythia8_rad`.
+     Pythia's DIS examples switch all of this off.
+   - **Herwig 7 with its default electron distribution**: 1.009 ± 0.004 and 1.046 ± 0.004 of the Born
+     reference (1.007 and 1.015 without), −15.9 % at the highest x at 10×100 GeV and +11.0 % at
+     y > 0.45 at 18×275 GeV: the sign and place of DJANGOH's correction (+47 %) at about a quarter of
+     its size. x is shifted in 21–24 %, Q² in 14.5–15.7 % of the cross section. This is the sample of
+     finding 4 kept for comparison.
+
+   † separate runs of 20000 events, not the benchmark's samples.
 
 Not established: which step moves the electron in the remaining 2–4 % of Herwig's and Sherpa's events. Both were tried without their
 shower; Herwig 7.3.0 then stops on an assertion (`ThreeVector::unit`) and Sherpa 3.0.5 on colour
@@ -156,8 +185,11 @@ the reference.
 Not tested for DJANGOH: the cause of the four-momentum mismatch (LEPTO's remnant treatment and
 single precision are candidates, neither was isolated); other seeds; `CASCADES`, `FRAG` and SOPHIA
 settings other than the defaults; quarkonic radiation and weak corrections (`LPARIN(5–11)`); F_L
-(`FLONG`); the low-Q² options (`ILQMOD`); positrons, polarisation and nuclei. The radiative sample
-was not compared with another calculation of the radiative corrections. Why `ICUT = 2` gives a NaN in
+(`FLONG`); the low-Q² options (`ILQMOD`); positrons, polarisation and nuclei. DJANGOH's radiative sample
+was not compared with another O(α) calculation of the radiative corrections. Not tested for the
+radiative samples of Pythia 8 and Herwig 7: Vincia's QED shower, Herwig's dipole shower, photon
+emission from quarks separately, a recombination of photons with the electron, why Pythia does not
+sample with the electron's distribution, and where its record loses four-momentum. Why `ICUT = 2` gives a NaN in
 the radiative integration was not looked into.
 
 ## Usage
@@ -176,7 +208,7 @@ snakemake --cores 1 inclusive_dis_check                              # non-zero 
 | `INCLUSIVE_DIS_SEED` | `BENCHMARK_RNG_SEED` or 1 | random seed |
 | `INCLUSIVE_DIS_REFERENCE_POINTS` | 1000 | grid points per dimension of the reference |
 
-A full run of the CI selection takes about 16 minutes on 4 cores; Sherpa's samples and the Rivet
+A full run of the CI selection takes about 22 minutes on 4 cores (34 minutes measured together with `inclusive_cc_dis`, which takes 12 to 13 alone); Sherpa's samples and the Rivet
 passes take longest (a DJANGOH sample takes under a minute).
 
 ## Outputs

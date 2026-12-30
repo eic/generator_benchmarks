@@ -9,7 +9,7 @@ the reference (reference_fixed.json, reference_running.json: alpha(0) or running
   * x and Q2 of the scattered electron with the parton momentum fraction and the scale the generator
     records for the hard process;
   * four-momentum conservation.
-Samples given with --information (DJANGOH with QED radiation) get the same numbers and are drawn, but
+Samples given with --information (DJANGOH, Pythia 8 and Herwig 7 with QED radiation) get the same numbers and are drawn, but
 no checks: the reference is the Born cross section.
 
 Writes report.md, tests.json (common_bench test format), comparison.json and cross_sections.png to
@@ -44,9 +44,12 @@ N_GROUPS = 5                    # groups of bins per variable, of about equal re
 
 VARIABLES = [("Q2", "log₁₀(Q²/GeV²)", "Q²"), ("x", "log₁₀ x", "x"), ("y", "y", "y")]
 LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7", "djangoh": "DJANGOH",
-         "djangoh_rad": "DJANGOH with QED radiation"}
-COLOR = {"pythia8": "#2a78d6", "sherpa": "#eb6834", "herwig": "#1a936f", "djangoh": "#8a4fbf", "djangoh_rad": "#8a4fbf"}
-MARKER = {"pythia8": "o", "sherpa": "s", "herwig": "^", "djangoh": "D", "djangoh_rad": "D"}
+         "djangoh_rad": "DJANGOH with QED radiation", "pythia8_rad": "Pythia 8 with QED radiation",
+         "herwig_rad": "Herwig 7 with QED radiation"}
+COLOR = {"pythia8": "#2a78d6", "sherpa": "#eb6834", "herwig": "#1a936f", "djangoh": "#8a4fbf", "djangoh_rad": "#8a4fbf",
+         "pythia8_rad": "#2a78d6", "herwig_rad": "#1a936f"}
+MARKER = {"pythia8": "o", "sherpa": "s", "herwig": "^", "djangoh": "D", "djangoh_rad": "D", "pythia8_rad": "o",
+          "herwig_rad": "^"}
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e1e0d9"
 
 
