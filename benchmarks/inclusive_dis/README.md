@@ -1,9 +1,10 @@
-# Inclusive DIS benchmark: Pythia 8, Herwig 7 and Sherpa vs a leading-order reference
+# Inclusive DIS benchmark: Pythia 8, Herwig 7, Sherpa and DJANGOH vs a leading-order reference
 
 Compares inclusive neutral-current DIS, e⁻ p → e⁻ X, of
-[Pythia 8](https://pythia.org), [Herwig 7](https://herwig.hepforge.org) and
-[Sherpa](https://sherpa-team.gitlab.io) at leading order with a reference calculation: the
-quark-parton-model cross section integrated with the same LHAPDF set.
+[Pythia 8](https://pythia.org), [Herwig 7](https://herwig.hepforge.org),
+[Sherpa](https://sherpa-team.gitlab.io) and [DJANGOH](https://github.com/spiesber/DJANGOH) at leading
+order with a reference calculation: the quark-parton-model cross section integrated with the same
+LHAPDF set.
 
 At leading order the cross section in Q², x and y of the scattered electron is fixed by the parton
 distributions and the electroweak couplings,
@@ -17,8 +18,9 @@ differs or the event record is not what the hard process generated.
 ```
 setups.yml ─┬─ Pythia 8  (pythia8/dis.cc) ─────────┐
             ├─ Sherpa    (Amegic, LO) ─────────────┼─ Rivet MC_EIC_DIS ─┐
-            ├─ Herwig 7  (MEDISNC, LO) ────────────┘                    ├─ compare.py ─ report.md, tests.json
-            └─ dis_reference.py (α(0) and running α) ───────────────────┘      └─ summary.py ─ summary.md
+            ├─ Herwig 7  (MEDISNC, LO) ────────────┤                    ├─ compare.py ─ report.md, tests.json
+            ├─ DJANGOH   (Born; with QED radiation)┘                    │      └─ summary.py ─ summary.md
+            └─ dis_reference.py (α(0) and running α) ───────────────────┘
 ```
 
 ## Samples
@@ -28,9 +30,18 @@ setups.yml ─┬─ Pythia 8  (pythia8/dis.cc) ─────────┐
 | `pythia8` | `WeakBosonExchange:ff2ff(t:gmZ)`, shower as in Pythia's DIS examples (`dipoleRecoil`) | α(0) | `factorScale2 = 6`, `mHatMin = 1`, `pTHatMinDiverge = 0.5`, `alphaEMorder = 0` (finding 1) |
 | `sherpa` | `11 93 -> 11 93`, Amegic, default (METS) scale | α(0) (`EW_SCHEME: alpha0`) | no QED radiation (`YFS`, `ME_QED`), no multiple interactions (finding 3) |
 | `herwig` | `MEDISNC`, angular-ordered shower | running | no upper Q² limit, no parton distribution for the electron (finding 4) |
+| `djangoh` | HERACLES Born cross section, LEPTO and JETSET for the hadronic final state | α(0) | `GSW-PARAM 2 0 0 0 0 0 0 0 0 0 0` (no corrections), only the non-radiative channel, `STRUCTFUNC 0 2 <LHAPDF id>`, `FLONG 0` (finding 7) |
+| `djangoh_rad` | the same with leptonic QED radiation; **not checked** | α(0) in the Born term, running in the corrections | `GSW-PARAM 2 1 3 1 0 0 2 0 0 0 0` (DJANGOH's defaults), channels: non-radiative, initial-state, final-state, Compton (finding 8) |
 
-All use one LHAPDF set for the proton (`pdf` of the setup), no QED radiation from the lepton, and
-start at 0.9 times the lower Q² edge of the fiducial range. `scripts/pdfsets.sh` collects the sets:
+All use one LHAPDF set for the proton (`pdf` of the setup), no QED radiation from the lepton
+(`djangoh_rad` excepted), and start at 0.9 times the lower Q² edge of the fiducial range. DJANGOH has
+no cut on Q² alone that works in both modes: with `ICUT = 2` (Q² and W) its radiative integration stops
+on a NaN, so both samples use `ICUT = 3` with Q², y and W of the scattered lepton from 0.9 times the
+fiducial lower edges of Q², y and W² and y up to 1. DJANGOH's random numbers start from a built-in
+seed; `INCLUSIVE_DIS_SEED` does not reach it. It writes HepMC3 itself (code word `HEPMC3` of the
+`eic_xl` build), and only the events that got a hadronic final state: the sample's cross section is
+the integrated one times the written part (99.99 % and 100 % of the Born events, 99.2 % and 99.4 %
+with radiation). `scripts/pdfsets.sh` collects the sets:
 the setup's and the two Herwig loads at start-up (CT14lo, CT14nlo), from `LHAPDF_DATA_PATH` or from the
 set Sherpa ships. All three are in `eic_xl` (CT14 since eic/containers#682); nothing is downloaded, and
 a set that is missing stops the benchmark with a message.
@@ -39,6 +50,13 @@ The reference (`scripts/dis_reference.py`) has F₂ and xF₃ of the quark-parto
 exchange, five massless flavours, F_L = 0, scale Q², and α either fixed at α(0) or running as in
 Pythia and ThePEG. It is integrated with the midpoint rule in (ln Q², ln y) and binned as the Rivet
 analysis bins (`rivet/binning.json`). Each generator is compared with the reference that has its α.
+
+Electroweak inputs: the reference has α(0) = 1/137.036, G_F, M_Z = 91.1876 GeV and sin²θ_W = 0.23121,
+with the Z terms normalised by G_F. DJANGOH's Born term has α(0), M_Z = 91.1876 GeV and the on-shell
+sin²θ_W = 0.2215 (M_W = 80.457 GeV from G_μ, `LPARIN(1) = 2`), with the Z terms normalised by
+1/(4 sin²θ_W cos²θ_W). Putting DJANGOH's values into the reference changes it by +0.007 % (10×100) and
++0.010 % (18×275), so the same reference is used. α_s does not enter (no F_L); LEPTO's first-order
+matrix elements and parton showers (`CASCADES` 12, the default) only shape the hadronic final state.
 
 ## Checks
 
@@ -49,30 +67,36 @@ scattered electron (Rivet analysis `MC_EIC_DIS`):
 | --- | --- | --- |
 | `<generator>_cross_section` | fiducial cross section / reference | within 3 % of 1 |
 | `<generator>_shape` | the same in 5 groups of bins of each of log Q², log x, y: largest deviation | within 5 % of 1 |
-| `<generator>_electron_x` | part of the events whose electron x is more than 2 % from the parton momentum fraction recorded for the hard process (`GenPdfInfo`) | at most 5 % |
+| `<generator>_electron_x` | part of the events whose electron x is more than 2 % from the parton momentum fraction recorded for the hard process (`GenPdfInfo`; DJANGOH: event attributes `dtrueX`, `dtrueQ2`) | at most 5 % |
 | `<generator>_electron_q2` | part of the events whose electron Q² is more than 2 % from the recorded scale squared | at most 1 % |
 | `<generator>_momentum` | part of the cross section in events violating four-momentum conservation (10⁻⁴ √s) | at most 10⁻³ |
 | `reference_convergence` | change of the reference when its grid is halved | at most 10⁻³ |
 
 A check passes when its range is reached within two standard errors. The two `electron` checks
 compare with what each generator writes into its event record; the recorded scale is the generator's
-factorisation scale, which need not be Q².
+factorisation scale, which need not be Q². `djangoh_rad` goes through the same analysis and is drawn
+with open markers, but its numbers are not checks: the reference is the Born cross section.
 
 ## Findings
 
-Container `eic_xl:nightly` (Pythia 8.316, Sherpa 3.0.5, Herwig 7.3.0, Rivet 4.1.5),
-NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
+Container `eic_xl:nightly` of 2026-12-30 (Pythia 8.316, Sherpa 3.0.5, Herwig 7.3.0, DJANGOH 4.6.22,
+Rivet 4.1.5), NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
 
 | setup | generator | σ fiducial [nb] | reference [nb] | ratio | largest deviation in bins | x shifted | Q² shifted |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ep_10x100` | Pythia 8 | 40.77 ± 0.14 | 41.13 | 0.991 ± 0.003 | −1.8 % | 10.1 % | 0.4 % |
 | | Sherpa | 41.27 ± 0.14 | 41.13 | 1.004 ± 0.004 | −3.2 % (lowest x) | 4.1 % | 3.6 % |
 | | Herwig 7 | 43.85 ± 0.15 | 43.55 | 1.007 ± 0.003 | −3.6 % (highest x) | 3.9 % | 2.9 % |
+| | DJANGOH | 41.17 ± 0.14 | 41.13 | 1.001 ± 0.003 | −1.5 % | 0 | 0 |
+| | DJANGOH with QED radiation (not checked) | 44.66 ± 0.15 | 41.13 | 1.086 ± 0.004 | +40 % (y > 0.45) | 41 % | 26 % |
 | `ep_18x275` | Pythia 8 | 63.96 ± 0.24 | 64.18 | 0.997 ± 0.004 | −1.2 % | 16.9 % | 0.5 % |
 | | Sherpa | 64.40 ± 0.24 | 64.18 | 1.003 ± 0.004 | −11.4 % (y > 0.45) | 5.7 % | 4.1 % |
 | | Herwig 7 | 69.08 ± 0.25 | 68.05 | 1.015 ± 0.004 | +4.3 % | 4.1 % | 2.2 % |
+| | DJANGOH | 64.21 ± 0.22 | 64.18 | 1.001 ± 0.003 | +1.5 % | 0 | 0 |
+| | DJANGOH with QED radiation (not checked) | 73.99 ± 0.25 | 64.18 | 1.153 ± 0.004 | +47 % (y > 0.45) | 45 % | 29 % |
 
-24 of 32 checks pass; the benchmark result is **fail** by design until the items below are resolved.
+32 of 42 checks pass (26 of 34 without DJANGOH, whose two failures are finding 7); the benchmark
+result is **fail** by design until the items below are resolved.
 
 1. **Pythia 8 defaults do not give the leading-order DIS cross section.** At 10×100 GeV, with only
    the process and Q² > 9 GeV² set, the fiducial cross section is 0.938 ± 0.005 of the reference,
@@ -103,13 +127,36 @@ NNPDF31_nnlo_as_0118_mc, 100000 events per sample:
    everything above 100 GeV²; the benchmark lifts it.
 5. **α**: Pythia 8 and Sherpa are run with α(0); Herwig's α runs, which raises the cross section by
    5.9 % (10×100) and 6.0 % (18×275) in the reference.
-6. **Four-momentum** is conserved in every event of the three generators.
+6. **Four-momentum** is conserved in every event of Pythia 8, Sherpa and Herwig 7.
+7. **DJANGOH's Born cross section agrees with the reference to 0.1 %** (1.0010 ± 0.0034 and
+   1.0005 ± 0.0034) and within 1.5 % in every group of bins, and the electron's x and Q² are those
+   DJANGOH records for the boson vertex in every event. **Its event record does not conserve
+   four-momentum**: the final state misses the beams' four-momentum by more than 10⁻⁴ √s in 15.3 %
+   (10×100) and 7.4 % (18×275) of the fiducial cross section, by more than 10⁻³ √s in 7.6 % and 0.6 %,
+   and by more than 10⁻² √s (0.6 GeV) in 1.3 % at 10×100 GeV. The check fails in both setups. DJANGOH
+   counts such events itself ("Energy-momentum mismatch" in its output). In the 20000 charged-current
+   events looked at by hand (inclusive_cc_dis) the largest misses were in E and p_z along the proton
+   with opposite sign.
+8. **DJANGOH with leptonic QED radiation** (information, not a check): in the same fiducial range of
+   the scattered electron's Q², y, W² the cross section is 1.086 ± 0.004 (10×100) and 1.153 ± 0.004
+   (18×275) of the Born reference, rising with y to +40 % and +47 % above y = 0.45 and falling at the
+   highest x (figure). In 41–45 % of the events the electron's x differs by more than 2 % from x at
+   the boson vertex, in 26–29 % its Q². These numbers contain the photon self energy
+   (`LPARIN(7) = 2`) and no weak corrections or quark radiation. 0.8 % and 0.6 % of the sampled events
+   got no hadronic final state and are not in the sample.
 
 Not established: which step moves the electron in the remaining 2–4 % of Herwig's and Sherpa's events. Both were tried without their
 shower; Herwig 7.3.0 then stops on an assertion (`ThreeVector::unit`) and Sherpa 3.0.5 on colour
 checks, so the attribution to the shower is a hypothesis. The remaining 0.9 % (2.5 standard errors)
 of Pythia 8 at 10×100 GeV is not explained either; bottom quarks contribute 0.1 % and charm 9 % of
 the reference.
+
+Not tested for DJANGOH: the cause of the four-momentum mismatch (LEPTO's remnant treatment and
+single precision are candidates, neither was isolated); other seeds; `CASCADES`, `FRAG` and SOPHIA
+settings other than the defaults; quarkonic radiation and weak corrections (`LPARIN(5–11)`); F_L
+(`FLONG`); the low-Q² options (`ILQMOD`); positrons, polarisation and nuclei. The radiative sample
+was not compared with another calculation of the radiative corrections. Why `ICUT = 2` gives a NaN in
+the radiative integration was not looked into.
 
 ## Usage
 
@@ -127,7 +174,8 @@ snakemake --cores 1 inclusive_dis_check                              # non-zero 
 | `INCLUSIVE_DIS_SEED` | `BENCHMARK_RNG_SEED` or 1 | random seed |
 | `INCLUSIVE_DIS_REFERENCE_POINTS` | 1000 | grid points per dimension of the reference |
 
-A full run of the CI selection takes about 10 minutes on 4 cores; Sherpa's samples take longest.
+A full run of the CI selection takes about 16 minutes on 4 cores; Sherpa's samples and the Rivet
+passes take longest (a DJANGOH sample takes under a minute).
 
 ## Outputs
 
@@ -144,9 +192,9 @@ A full run of the CI selection takes about 10 minutes on 4 cores; Sherpa's sampl
 
 ## Not covered
 
-- Pythia 6 (`pythiaeRHIC`), PEPSI and DJANGOH: they use their own or LHAPDF 5 style PDF interfaces
-  and are not in the comparison yet.
+- Pythia 6 (`pythiaeRHIC`) and PEPSI: they use their own or LHAPDF 5 style PDF interfaces and are
+  not in the comparison yet.
 - Higher orders, F_L, heavy-quark masses, target-mass corrections and QED radiation: the reference
   is the massless leading-order quark-parton model.
-- Charged current, positrons and polarised beams.
+- Positrons and polarised beams. Charged current is in `benchmarks/inclusive_cc_dis`.
 - `ep_5x41` is defined but was not run.

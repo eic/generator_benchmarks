@@ -31,7 +31,8 @@ namespace Rivet {
       book(_c["fiducial"], "sigma_fiducial");    // in the fiducial range: the fiducial cross section
       book(_c["unbalanced"], "unbalanced");      // fiducial events violating four-momentum conservation
       book(_c["charged"], "sum_charged");        // sum over fiducial events of the charged multiplicity
-      // against the hard process the generator records (GenPdfInfo: parton momentum fraction and scale)
+      // against the hard process the generator records (GenPdfInfo: parton momentum fraction and scale;
+      // DJANGOH: event attributes)
       book(_c["recorded"], "recorded");          // fiducial events with that record
       book(_c["x_shifted"], "x_shifted");        // ... whose x differs from the recorded one by more than 2%
       book(_c["q2_shifted"], "q2_shifted");      // ... whose Q2 differs from the recorded scale^2 by more than 2%
@@ -91,10 +92,24 @@ namespace Rivet {
       _h["imbalance"]->fill(log10(max(imbalance, 1.1e-12)));
       if (imbalance > 1e-4) _c["unbalanced"]->fill();
 
+      // the hard process: GenPdfInfo, or the event attributes dtrueX and dtrueQ2 of DJANGOH (x and Q2 at
+      // the boson vertex, which differ from the scattered lepton's when a photon is radiated)
+      double xrec = -1.0, q2rec = -1.0;
       const auto record = event.genEvent()->pdf_info();
       if (record && record->scale > 0.0) {
         const int side = (abs(record->parton_id[0]) <= 6 || record->parton_id[0] == 21) ? 0 : 1;
-        const double xr = x / record->x[side], qr = Q2 / sqr(record->scale);
+        xrec = record->x[side];
+        q2rec = sqr(record->scale);
+      } else {
+        const auto xa = event.genEvent()->attribute<HepMC3::DoubleAttribute>("dtrueX");
+        const auto qa = event.genEvent()->attribute<HepMC3::DoubleAttribute>("dtrueQ2");
+        if (xa && qa) {
+          xrec = xa->value();
+          q2rec = qa->value();
+        }
+      }
+      if (xrec > 0.0 && q2rec > 0.0) {
+        const double xr = x / xrec, qr = Q2 / q2rec;
         _c["recorded"]->fill();
         _h["x_ratio"]->fill(min(xr, 1.999));
         _h["q2_ratio"]->fill(min(qr, 1.999));
