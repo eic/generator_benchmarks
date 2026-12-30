@@ -45,11 +45,12 @@ N_GROUPS = 5                    # groups of bins per variable, of about equal re
 VARIABLES = [("Q2", "log₁₀(Q²/GeV²)", "Q²"), ("x", "log₁₀ x", "x"), ("y", "y", "y")]
 LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7", "djangoh": "DJANGOH",
          "djangoh_rad": "DJANGOH with QED radiation", "pythia8_rad": "Pythia 8 with QED radiation",
-         "herwig_rad": "Herwig 7 with QED radiation"}
+         "herwig_rad": "Herwig 7 with QED radiation", "pythia6": "PYTHIA 6",
+         "pythia6_rad": "PYTHIA 6 with RADGEN"}
 COLOR = {"pythia8": "#2a78d6", "sherpa": "#eb6834", "herwig": "#1a936f", "djangoh": "#8a4fbf", "djangoh_rad": "#8a4fbf",
-         "pythia8_rad": "#2a78d6", "herwig_rad": "#1a936f"}
+         "pythia8_rad": "#2a78d6", "herwig_rad": "#1a936f", "pythia6": "#b8860b", "pythia6_rad": "#b8860b"}
 MARKER = {"pythia8": "o", "sherpa": "s", "herwig": "^", "djangoh": "D", "djangoh_rad": "D", "pythia8_rad": "o",
-          "herwig_rad": "^"}
+          "herwig_rad": "^", "pythia6": "v", "pythia6_rad": "P"}
 INK, INK2, GRID = "#0b0b0b", "#52514e", "#e1e0d9"
 
 
