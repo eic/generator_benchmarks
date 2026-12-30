@@ -1,0 +1,6 @@
+{
+  "name": "dempgen",
+  "title": "DEMPgen: deep exclusive meson production",
+  "description": "Events and weights of DEMPgen's EIC module (e p -> e' pi+ n, e' K+ Lambda, ...): event record, four-momentum conservation, mass shells, kinematic ranges, seed; for pi+, the event weights and the cross section against a reference calculation of the same model (invariant form of the electroproduction cross section with DEMPgen's parametrization of dsigma_L/dt and dsigma_T/dt)",
+  "target": "1.0"
+}

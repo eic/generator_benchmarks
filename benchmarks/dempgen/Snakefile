@@ -1,0 +1,263 @@
+# DEMPgen benchmark: deep exclusive meson production, e p -> e' X B, in DEMPgen's EIC module.
+#
+# For every setup of setups.yml (meson, recoil baryon, beam energies, sampling ranges) DEMPgen runs three
+# times (main; the same seed with fewer tries; the next seed), and analyze.py checks the event record,
+# conservation laws, kinematic ranges and the seed, and, for pi+, the event weights and their sum against
+# a reference calculation of the cross section (scripts/model.py).
+#
+# DEMPgen is taken from the container when it is there (executable DEMPgen on PATH, $DEMPgen set: Spack
+# package dempgen); otherwise DEMPGEN_VERSION of JeffersonLab/DEMPgen is built here. Its source is fetched in both
+# cases: the reference reads the generator's parametrization of the pi+ cross section from it.
+#
+#   snakemake --cores 4 dempgen                                    CI selection, 20000000 tries
+#   snakemake --cores 8 dempgen --config DEMPGEN_SETUPS=all
+#   snakemake --cores 4 results/dempgen/pip_5x100/report.md        one setup
+#
+# See README.md for the options and the outputs.
+
+import re
+
+import yaml
+
+DEMPGEN_DIR = "benchmarks/dempgen"
+with open(f"{DEMPGEN_DIR}/setups.yml") as setups_file:
+    DEMPGEN_SETUPS = yaml.safe_load(setups_file)
+
+DEMPGEN_VERSION = str(config.get("DEMPGEN_VERSION", "v1.2.5"))   # tag or branch of DEMPGEN_REPOSITORY
+DEMPGEN_REPOSITORY = str(config.get("DEMPGEN_REPOSITORY", "https://github.com/JeffersonLab/DEMPgen"))
+DEMPGEN_BUILD = str(config.get("DEMPGEN_BUILD", "auto"))        # auto: only if the container has none; always
+DEMPGEN_N_EVENTS = int(config.get("DEMPGEN_N_EVENTS", 20000000))   # tries of the main sample
+DEMPGEN_N_SEED = int(config.get("DEMPGEN_N_SEED", 200000))        # tries of the two seed samples
+DEMPGEN_SEED = int(config.get("DEMPGEN_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
+DEMPGEN_SOURCE = "sim_output/dempgen/source"
+DEMPGEN_SAMPLES = {  # tries, seed
+    "main": (DEMPGEN_N_EVENTS, DEMPGEN_SEED),
+    "seed_same": (min(DEMPGEN_N_SEED, DEMPGEN_N_EVENTS), DEMPGEN_SEED),
+    "seed_other": (min(DEMPGEN_N_SEED, DEMPGEN_N_EVENTS), DEMPGEN_SEED + 1),
+}
+
+
+def dempgen_selection():
+    selection = str(config.get("DEMPGEN_SETUPS", "ci"))
+    if selection == "ci":
+        return [setup for setup, options in DEMPGEN_SETUPS.items() if options.get("ci")]
+    if selection == "all":
+        return list(DEMPGEN_SETUPS)
+    names = [name.strip() for name in selection.split(",") if name.strip()]
+    unknown = [name for name in names if name not in DEMPGEN_SETUPS]
+    if unknown:
+        raise ValueError(f"DEMPGEN_SETUPS: unknown setups {unknown}; see {DEMPGEN_DIR}/setups.yml")
+    return names
+
+
+wildcard_constraints:
+    DEMPGEN_SETUP="|".join(re.escape(k) for k in DEMPGEN_SETUPS),
+    DEMPGEN_SAMPLE="|".join(DEMPGEN_SAMPLES),
+
+
+rule dempgen_source:
+    """DEMPgen's source at DEMPGEN_VERSION: the pi+ parametrization the reference reads, and the build
+    where the container has no DEMPgen."""
+    output:
+        f"{DEMPGEN_SOURCE}/src/eic_evgen/PiPlus_sig_Param.cc",
+        commit=f"{DEMPGEN_SOURCE}.commit",
+    log:
+        "logs/dempgen/source.log",
+    params:
+        dir=DEMPGEN_SOURCE,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+exec > {log} 2>&1
+rm -rf {params.dir}
+git clone --depth 1 --branch {DEMPGEN_VERSION} {DEMPGEN_REPOSITORY} {params.dir}
+echo "{DEMPGEN_VERSION} $(git -C {params.dir} rev-parse HEAD)" | tee {output.commit}
+"""
+
+
+rule dempgen_install:
+    """Where DEMPgen is: executable and the directory with its inputs (data/input and
+    src/eic_evgen/CrossSection_Params), which the generator takes from $DEMPgen. Written to install.env."""
+    input:
+        f"{DEMPGEN_SOURCE}/src/eic_evgen/PiPlus_sig_Param.cc",
+        commit=f"{DEMPGEN_SOURCE}.commit",
+    output:
+        "sim_output/dempgen/install.env",
+    log:
+        "logs/dempgen/install.log",
+    params:
+        source=DEMPGEN_SOURCE,
+        build="sim_output/dempgen/build",
+    threads: 4
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+exec > {log} 2>&1
+if [ "{DEMPGEN_BUILD}" != always ] && command -v DEMPgen > /dev/null && [ -d "${{DEMPgen:-}}/data/input" ]; then
+  echo "DEMPgen of the container: $(command -v DEMPgen), DEMPgen=$DEMPgen"
+  spec=$( (command -v spack > /dev/null && timeout 120 spack find --format '{{name}}@{{version}} /{{hash:7}}' dempgen 2> /dev/null) | head -n 1 || true)
+  exe=$(command -v DEMPgen)
+  home=$(readlink -f $DEMPgen)
+  origin="container${{spec:+, $spec}}"
+else
+  echo "no DEMPgen in this environment (or DEMPGEN_BUILD=always): building {DEMPGEN_VERSION}"
+  rm -rf {params.build}
+  # src/Asymmetry.cxx uses cout without <iostream>, which recent ROOT headers no longer bring along
+  cmake -S {params.source} -B {params.build} -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-include iostream"
+  cmake --build {params.build} -j {threads}
+  exe=$(readlink -f {params.build}/DEMPgen)
+  home=$(readlink -f {params.source})
+  origin="built here from $(cat {input.commit})"
+fi
+test -x $exe
+test -d $home/data/input
+test -d $home/src/eic_evgen/CrossSection_Params
+cat > {output} <<ENV
+DEMPGEN_EXE=$exe
+DEMPGEN_HOME=$home
+DEMPGEN_ORIGIN="$origin"
+ENV
+cat {output}
+"""
+
+
+rule dempgen_generate:
+    """One DEMPgen run. DEMPgen writes into $DEMPgen/data/output, so $DEMPgen is a directory of
+    the sample that links to the inputs of the installation; the Spack package's DEMPgen writes where
+    DEMPGEN_OUTPUT_DIR says, which is set to the same place. A failing run leaves empty outputs and its
+    exit status: the analysis reports it (test generator_runs)."""
+    input:
+        install="sim_output/dempgen/install.env",
+    output:
+        events="sim_output/dempgen/{DEMPGEN_SETUP}/{DEMPGEN_SAMPLE}/events.hepmc3",
+        summary="sim_output/dempgen/{DEMPGEN_SETUP}/{DEMPGEN_SAMPLE}/summary.txt",
+        config="sim_output/dempgen/{DEMPGEN_SETUP}/{DEMPGEN_SAMPLE}/config.json",
+        status="sim_output/dempgen/{DEMPGEN_SETUP}/{DEMPGEN_SAMPLE}/status.txt",
+        log="sim_output/dempgen/{DEMPGEN_SETUP}/{DEMPGEN_SAMPLE}/dempgen.log",
+    params:
+        dir="sim_output/dempgen/{DEMPGEN_SETUP}/{DEMPGEN_SAMPLE}",
+        tries=lambda w: DEMPGEN_SAMPLES[w.DEMPGEN_SAMPLE][0],
+        seed=lambda w: DEMPGEN_SAMPLES[w.DEMPGEN_SAMPLE][1],
+        setup=lambda w: DEMPGEN_SETUPS[w.DEMPGEN_SETUP],
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+source {input.install}
+cat > {output.config} <<EOF
+{{
+  "experiment": "eic",
+  "file_name": "benchmark",
+  "n_events": {params.tries},
+  "generator_seed": {params.seed},
+  "Kinematics_type": 1,
+  "ROOTOut": "false",
+  "ejectile": "{params.setup[ejectile]}",
+  "recoil_hadron": "{params.setup[recoil]}",
+  "ebeam": {params.setup[ebeam]},
+  "hbeam": {params.setup[hbeam]},
+  "hbeam_part": "Proton",
+  "OutputType": "HEPMC3",
+  "det_location": "ip6",
+  "calc_method": "{params.setup[calc_method]}",
+  "Ee_Low": {params.setup[e_energy][0]},
+  "Ee_High": {params.setup[e_energy][1]},
+  "e_Theta_Low": {params.setup[e_theta][0]},
+  "e_Theta_High": {params.setup[e_theta][1]},
+  "EjectileX_Theta_Low": {params.setup[x_theta][0]},
+  "EjectileX_Theta_High": {params.setup[x_theta][1]},
+  "Kin_tMax": {params.setup[t_max]}
+}}
+EOF
+home={params.dir}/home
+rm -rf $home
+mkdir -p $home/data/output $home/src/eic_evgen
+ln -s $DEMPGEN_HOME/data/input $home/data/input
+ln -s $DEMPGEN_HOME/src/eic_evgen/CrossSection_Params $home/src/eic_evgen/CrossSection_Params
+# the Solve method prints root-finder messages for nearly every try: counted, not kept
+status=0
+(cd {params.dir} && DEMPgen=$PWD/home DEMPGEN_OUTPUT_DIR=$PWD/home/data/output $DEMPGEN_EXE config.json 2>&1) \
+  | awk '/ROOT::Math::Brent|TF1::GetX/ {{ n++; next }} {{ print }} END {{ if (n) print n " root-finder messages omitted" }}' \
+  > {output.log} || status=${{PIPESTATUS[0]}}
+for kind in hepmc3:{output.events} txt:{output.summary}; do
+  written=$home/data/output/eic_benchmark.${{kind%%:*}}
+  if [ $status -eq 0 ] && [ -s $written ]; then
+    mv $written ${{kind#*:}}
+  else
+    : > ${{kind#*:}}
+  fi
+done
+echo "$status {params.tries} {params.seed}" > {output.status}
+tail -n 3 {output.log}
+"""
+
+
+rule dempgen_analyze:
+    input:
+        expand("sim_output/dempgen/{{DEMPGEN_SETUP}}/{SAMPLE}/{FILE}", SAMPLE=DEMPGEN_SAMPLES,
+               FILE=["events.hepmc3", "summary.txt", "status.txt", "dempgen.log"]),
+        f"{DEMPGEN_SOURCE}/src/eic_evgen/PiPlus_sig_Param.cc",
+        setups=f"{DEMPGEN_DIR}/setups.yml",
+        script=f"{DEMPGEN_DIR}/scripts/analyze.py",
+        shared=[f"{DEMPGEN_DIR}/scripts/{name}.py" for name in ("model", "events")],
+    output:
+        "results/dempgen/{DEMPGEN_SETUP}/report.md",
+        "results/dempgen/{DEMPGEN_SETUP}/tests.json",
+        "results/dempgen/{DEMPGEN_SETUP}/comparison.json",
+    params:
+        source=DEMPGEN_SOURCE,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+rm -f results/dempgen/{wildcards.DEMPGEN_SETUP}/*.png
+python3 {input.script} --setups {input.setups} --setup {wildcards.DEMPGEN_SETUP} --source {params.source} \
+  --sim sim_output/dempgen/{wildcards.DEMPGEN_SETUP} --out results/dempgen/{wildcards.DEMPGEN_SETUP}
+"""
+
+
+rule dempgen_versions:
+    input:
+        install="sim_output/dempgen/install.env",
+        commit=f"{DEMPGEN_SOURCE}.commit",
+    output:
+        "results/dempgen/versions.txt",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+source {input.install}
+{{
+  echo "DEMPgen: $DEMPGEN_ORIGIN ($DEMPGEN_EXE)"
+  echo "DEMPgen source of the reference's parametrization: $(cat {input.commit})"
+  echo "ROOT: $(root-config --version 2> /dev/null || echo unknown)"
+  head -n 3 /etc/jug_info 2>/dev/null || true
+}} > {output}
+"""
+
+
+rule dempgen_summary:
+    input:
+        lambda w: expand("results/dempgen/{SETUP}/report.md", SETUP=dempgen_selection()),
+        "results/dempgen/versions.txt",
+        definition=f"{DEMPGEN_DIR}/benchmark.json",
+        script=f"{DEMPGEN_DIR}/scripts/summary.py",
+    output:
+        "results/dempgen/summary.md",
+        "results/dempgen.json",
+    params:
+        setups=lambda w: " ".join(dempgen_selection()),
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --benchmark {input.definition} --results results/dempgen \
+  --output results/dempgen.json {params.setups}
+"""
+
+
+rule dempgen:
+    """Entry point: every selected setup, summarized in results/dempgen/summary.md."""
+    input:
+        "results/dempgen/summary.md",
+    message:
+        "See results/dempgen/summary.md"
+
+
+rule dempgen_check:
+    """Fail (non-zero exit) unless the benchmark result is pass. The CI collect job runs check.py directly."""
+    input:
+        result="results/dempgen.json",
+        script=f"{DEMPGEN_DIR}/scripts/check.py",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: "python3 {input.script} {input.result}"

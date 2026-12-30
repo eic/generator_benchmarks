@@ -1,0 +1,147 @@
+# Setups of the DEMPgen benchmark: deep exclusive meson production, e p -> e' X B, in DEMPgen's EIC module.
+#
+#   ejectile     meson, as DEMPgen's "ejectile" (pi+, K+, pi0)
+#   recoil       recoil baryon, as DEMPgen's "recoil_hadron" (neutron, Lambda, Sigma0, proton)
+#   ebeam        electron beam energy [GeV]
+#   hbeam        proton beam momentum [GeV]
+#   luminosity   [cm-2 s-1] DEMPgen multiplies its weights with: its table for these beam energies
+#                (DEMP_Reaction.cc; 1e33 for combinations not in the table)
+#   calc_method  Analytical or Solve: how DEMPgen finds the meson energy for a sampled direction
+#   e_energy     sampling range of the scattered electron energy, in units of ebeam (Ee_Low, Ee_High)
+#   e_theta      sampling range of its polar angle [deg] (e_Theta_Low, e_Theta_High)
+#   x_theta      sampling range of the meson's polar angle [deg] (EjectileX_Theta_Low, EjectileX_Theta_High)
+#   t_max        largest -t [GeV2] (Kin_tMax)
+#   ci           part of the default (CI) selection
+#
+# The sampling ranges are those of DEMPgen's Config_EIC.json, wide enough not to cut
+# into the generator's range of Q2, W and -t; t_max is the value those files get when Kin_tMax is absent.
+# The reference cross section exists for pi+ only (README.md); other setups run the event-record checks.
+# Names: <meson>[_<recoil>]_<EBEAM>x<HBEAM>[_<variation>].
+
+pip_5x100:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 5
+  hbeam: 100
+  luminosity: 3.68e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+  ci: true
+
+pip_18x275:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 18
+  hbeam: 275
+  luminosity: 1.54e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+  ci: true
+
+pip_5x41:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 5
+  hbeam: 41
+  luminosity: 0.44e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+
+pip_10x100:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 10
+  hbeam: 100
+  luminosity: 4.48e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+
+# beam settings of the early-science simulation campaigns, in DEMPgen's luminosity table since v1.2.5
+# (earlier versions use 1e33 for them)
+pip_9x130:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 9
+  hbeam: 130
+  luminosity: 0.05384e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+  ci: true
+
+pip_9x275:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 9
+  hbeam: 275
+  luminosity: 0.06518e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+
+# the meson energy from DEMPgen's numerical root finder instead of the quadratic formula
+pip_5x100_solve:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 5
+  hbeam: 100
+  luminosity: 3.68e33
+  calc_method: Solve
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+
+kp_lambda_5x100:
+  ejectile: K+
+  recoil: Lambda
+  ebeam: 5
+  hbeam: 100
+  luminosity: 3.68e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+  ci: true
+
+kp_sigma0_5x100:
+  ejectile: K+
+  recoil: Sigma0
+  ebeam: 5
+  hbeam: 100
+  luminosity: 3.68e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+
+# listed among DEMPgen's ejectiles; v1.2.4 and v1.2.5 end with a segmentation fault
+pi0_5x100:
+  ejectile: pi0
+  recoil: proton
+  ebeam: 5
+  hbeam: 100
+  luminosity: 3.68e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 0.5
