@@ -1,0 +1,39 @@
+# Setups of the charm benchmark: e- p -> e- c cbar X in neutral-current DIS.
+#
+#   inclusive   setup of the inclusive benchmark (benchmarks/inclusive_dis/setups.yml): beam energies,
+#               fiducial range of the scattered electron, and the variable-flavour PDF set of the
+#               inclusive samples and of the charm-from-the-proton reference
+#   pdf_ffns    LHAPDF set (member 0) with three flavours, for boson-gluon fusion with a massive charm
+#               quark: the Sherpa sample sherpa_bgf and the reference. CT14nlo_NF3 (LHAPDF 13190, one
+#               member) is in eic_xl; no set is downloaded
+#   mc          charm mass [GeV] of that sample and of the reference: MCharm of pdf_ffns (1.3 GeV for
+#               CT14nlo_NF3; the variable-flavour set of the inclusive samples has 1.51 GeV, which
+#               enters nowhere, the charm-from-the-proton reference being massless)
+#   data        Rivet analyses with measurements to run on the same events
+#   ci          part of the default (CI) selection
+#
+# Names are those of the inclusive benchmark.
+
+ep_10x100:
+  inclusive: ep_10x100
+  pdf_ffns: CT14nlo_NF3
+  mc: 1.3
+  ci: true
+
+ep_18x275:
+  inclusive: ep_18x275
+  pdf_ffns: CT14nlo_NF3
+  mc: 1.3
+  ci: true
+
+ep_5x41:
+  inclusive: ep_5x41
+  pdf_ffns: CT14nlo_NF3
+  mc: 1.3
+
+# HERA 1994: H1, D0 and D*+- in DIS, 10 < Q2 < 100 GeV2, 0.01 < y < 0.7 (Z. Phys. C72 (1996) 593)
+ep_27.6x820:
+  inclusive: ep_27.6x820
+  pdf_ffns: CT14nlo_NF3
+  mc: 1.3
+  data: [H1_1996_I421105]

@@ -1,0 +1,25 @@
+bench:charm_dis:
+  extends: .det_benchmark
+  stage: benchmarks
+  timeout: 1 hour
+  script:
+    # This job runs rules of benchmarks/inclusive_dis at the same time as bench:inclusive_dis, and
+    # sim_output is one directory per pipeline: give this job its own, so that the two do not write
+    # the same PDF sets and samples
+    - rm sim_output
+    - LOCAL_DATA_PATH="${LOCAL_DATA_PATH}/charm_dis" bin/mkdir_local_data_link sim_output
+    - snakemake $SNAKEMAKE_FLAGS --cores ${MAX_CORES_PER_JOB:-4} charm_dis
+
+collect_results:charm_dis:
+  extends: .det_benchmark
+  stage: collect
+  needs:
+    - ["bench:charm_dis"]
+  # Some checks fail by design (README.md); the job shows the benchmark result without blocking the
+  # pipeline
+  allow_failure: true
+  # Reads the benchmark job's results/ artifacts without Snakemake: in a fresh checkout the scripts are
+  # newer than results/, and Snakemake would rerun the whole benchmark here on one core.
+  script:
+    - cat results/charm_dis/summary.md
+    - python3 benchmarks/inclusive_dis/scripts/check.py results/charm_dis.json

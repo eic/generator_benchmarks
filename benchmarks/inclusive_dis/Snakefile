@@ -232,8 +232,8 @@ log=$PWD/{log}
 cat > {output.card} <<EOF
 read snippets/EPCollider.in
 cd /Herwig/EventHandlers
-set Luminosity:BeamEMaxA {params.setup[ebeam]}.*GeV
-set Luminosity:BeamEMaxB {params.setup[hbeam]}.*GeV
+set Luminosity:BeamEMaxA {params.setup[ebeam]}*GeV
+set Luminosity:BeamEMaxB {params.setup[hbeam]}*GeV
 set EventHandler:Cuts:ScaleMin {params.q2min}*GeV2
 set EventHandler:Cuts:ScaleMax 1000000.*GeV2
 set /Herwig/Cuts/NeutralCurrentCut:MinQ2 {params.q2min}
