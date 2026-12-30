@@ -1,6 +1,6 @@
 # DEMPgen benchmark: deep exclusive meson production
 
-Runs the EIC module of [DEMPgen](https://github.com/eic/DEMPgen)
+Runs the EIC module of [DEMPgen](https://github.com/JeffersonLab/DEMPgen)
 (e p → e′ π⁺ n, e′ K⁺ Λ, e′ K⁺ Σ⁰, e′ π⁰ p) and checks what it writes: the
 HepMC3 event record, conservation laws, the kinematic ranges, the seed, and,
 for π⁺, the event weights against a reference calculation of the cross section
@@ -61,19 +61,20 @@ the reference, 15000 events are worth about 13 ([sampling](#sampling)).
 | `DEMPGEN_N_EVENTS` | 20000000 | tries of the main sample (about 15000 events for π⁺) |
 | `DEMPGEN_N_SEED` | 200000 | tries of the two seed samples |
 | `DEMPGEN_SEED` | `BENCHMARK_RNG_SEED` | seed of the main sample |
-| `DEMPGEN_VERSION` | `v1.2.4` | tag or branch of DEMPgen: source of the reference's parametrization, and of the build |
-| `DEMPGEN_REPOSITORY` | `https://github.com/eic/DEMPgen` | |
+| `DEMPGEN_VERSION` | `v1.2.5` | tag or branch of DEMPgen: source of the reference's parametrization, and of the build |
+| `DEMPGEN_REPOSITORY` | `https://github.com/JeffersonLab/DEMPgen` | |
 | `DEMPGEN_BUILD` | `auto` | `auto`: build only where the environment has no DEMPgen; `always` |
 
-The CI selection (3 setups) takes 2 minutes on 4 cores, all 8 setups about 7
-(the Solve method alone 6).
+The CI selection (4 setups) takes 2 minutes on 4 cores, all 10 setups
+about 10 (the Solve method alone 6).
 
 **DEMPgen.** Where the environment has the executable `DEMPgen` on `PATH` and
 `$DEMPgen` pointing at its inputs (Spack package `dempgen`,
 [eic/eic-spack#1181](https://github.com/eic/eic-spack/pull/1181); not yet in
-eic_xl), that one runs. Otherwise `DEMPGEN_VERSION` is built from source in
+eic_xl), that one runs, whatever its version (`results/dempgen/versions.txt`
+names it). Otherwise `DEMPGEN_VERSION` is built from source in
 `sim_output/dempgen/build` (it needs ROOT and CMake only). The source is cloned
-in both cases, for `src/eic_evgen/PiPlus_sig_Param.cc`. DEMPgen 1.2.4 writes
+in both cases, for `src/eic_evgen/PiPlus_sig_Param.cc`. DEMPgen writes
 into `$DEMPgen/data/output`; each run therefore gets its own `$DEMPgen` with
 links to the inputs.
 
@@ -88,9 +89,10 @@ links to the inputs.
 | `results/dempgen/<setup>/cross_sections.png`, `weights.png` | π⁺ setups |
 | `sim_output/dempgen/<setup>/<sample>/` | `config.json`, `events.hepmc3`, `summary.txt`, `dempgen.log`, `status.txt` |
 
-## Results with DEMPgen 1.2.4
+## Results with DEMPgen 1.2.5
 
-Built from v1.2.4 (18f2aed) against ROOT 6.42.02, 2×10⁷ tries, seed 1:
+Built from v1.2.5 (f4a3e5a) against ROOT 6.42.02, 2×10⁷ tries, seed 1
+(66 of 90 checks pass):
 
 | setup | checks | fails |
 | --- | --- | --- |
@@ -98,6 +100,8 @@ Built from v1.2.4 (18f2aed) against ROOT 6.42.02, 2×10⁷ tries, seed 1:
 | `pip_5x100` (CI) | 8/11 | weights ×6686, spread 43; σ ×1320 |
 | `pip_10x100` | 8/11 | weights ×6651, spread 41; σ ×1330 |
 | `pip_18x275` (CI) | 7/11 | weights ×21220, spread 32; σ ×3660; box coverage 0.989 |
+| `pip_9x130` (CI) | 8/11 | weights ×9116, spread 37; σ ×1760 |
+| `pip_9x275` | 8/11 | weights ×21390, spread 31; σ ×4780 |
 | `pip_5x100_solve` | 7/11 | as `pip_5x100`; particles up to 7 MeV off their mass shell |
 | `kp_lambda_5x100` (CI) | 6/6 | |
 | `kp_sigma0_5x100` | 6/6 | |
@@ -106,15 +110,18 @@ Built from v1.2.4 (18f2aed) against ROOT 6.42.02, 2×10⁷ tries, seed 1:
 Event record, four-momentum conservation (10⁻¹³ GeV), ranges and seed pass
 wherever the generator runs.
 
+v1.2.4 (18f2aed) gives the same numbers for the eight setups it has in common:
+v1.2.5 differs from it in the luminosities of 9×130 and 9×275 only.
+
 ### Event weights (π⁺)
 
 DEMPgen's weights are reproduced to 2×10⁻⁶ for every event by the expressions
 of `DEMP_Reaction.cc` (`model.weight_as_coded`), so the difference to the
 reference is in two of those expressions and nowhere else:
 
-| factor | DEMPgen 1.2.4 | reference | DEMPgen / reference |
+| factor | DEMPgen 1.2.5 | reference | DEMPgen / reference |
 | --- | --- | --- | --- |
-| photon flux Γ in collider variables | α/(2π²) · E′/E · K/(Q²(1−ε)), E′ and E both in the collider frame | the same with E the beam energy in the proton rest frame | (E_p + p_p)/M: 87.4, 213.2, 586.2 at 41, 100, 275 GeV |
+| photon flux Γ in collider variables | α/(2π²) · E′/E · K/(Q²(1−ε)), E′ and E both in the collider frame | the same with E the beam energy in the proton rest frame | (E_p + p_p)/M: 87.4, 213.2, 277.1, 586.2 at 41, 100, 130, 275 GeV |
 | Jacobian dΩ\*/dΩ_X | p²/γ · p\* · (p − βE cos θ), θ between meson and photon | p² / (γ p\* (p − βE cos θ)), θ between meson and the γ\*p momentum | event dependent: median 32, central 95 % 5–210 at 5×100; unit GeV⁴ |
 
 (K = (W²−M²)/2M; p, E the meson's momentum and energy in the collider frame;
@@ -129,7 +136,7 @@ by it (the commented-out predecessor in the source divides).
 ![weights](figures/pip_5x100_weights.png)
 
 The sum of weights is the rate DEMPgen attributes to the sample, so rates and
-weighted distributions from 1.2.4 are too large by three to four orders of
+weighted distributions from 1.2.4 and 1.2.5 are too large by three to four orders of
 magnitude, with a weight that rises with Q² and W relative to the model:
 
 ![cross sections](figures/pip_5x100_cross_sections.png)
@@ -162,8 +169,8 @@ error bars underestimate them): the sampling is right, the weight is not.
 - `ejectile: pi0` reaches `GetKPlus_CrossSection` and ends with a segmentation
   fault in a 2×10⁷-try run (2×10⁵ tries survive).
 - `reference_output/` of the repository is from an earlier version: v1.2.4
-  gives 70 events for `Test_EIC.json`, the reference 73, with −t < 1.3 GeV²
-  where 1.2.4 applies 1.0.
+  gives 70 events for its `Test_EIC.json`, the reference 73, with −t < 1.3 GeV²
+  where 1.2.4 applies 1.0. v1.2.5 no longer has `Test_EIC.json`.
 - `src/Asymmetry.cxx` needs `<iostream>` with ROOT 6.42
   ([eic/DEMPgen#4](https://github.com/eic/DEMPgen/pull/4)); the build here adds it.
 

@@ -350,7 +350,7 @@ def sample_collider(model, ebeam, hbeam, n, rng, e_range, theta_e, theta_x, root
 
 
 # ---------------------------------------------------------------------------------------------------
-# The event weight as DEMPgen v1.2.4 codes it (src/eic_evgen/process_routine/DEMP_Reaction.cc)
+# The event weight as DEMPgen v1.2.4 and v1.2.5 code it (src/eic_evgen/process_routine/DEMP_Reaction.cc)
 
 def weight_as_coded(model, beam_e, beam_h, e, meson, flux="coded", jacobian="coded", m_meson=MPI, m_recoil=MN):
     """d5sigma [ub / (GeV sr2)] with DEMPgen's expressions; the event weight is this times

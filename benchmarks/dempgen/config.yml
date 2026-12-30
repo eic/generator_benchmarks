@@ -10,7 +10,7 @@ collect_results:dempgen:
   stage: collect
   needs:
     - ["bench:dempgen"]
-  # DEMPgen 1.2.4 fails the checks of its event weights (README.md); the job shows the benchmark
+  # DEMPgen 1.2.5 fails the checks of its event weights (README.md); the job shows the benchmark
   # result without blocking the pipeline
   allow_failure: true
   # Reads the benchmark job's results/ artifacts without Snakemake: in a fresh checkout the scripts are

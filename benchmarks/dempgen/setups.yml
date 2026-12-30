@@ -13,7 +13,7 @@
 #   t_max        largest -t [GeV2] (Kin_tMax)
 #   ci           part of the default (CI) selection
 #
-# The sampling ranges are those of DEMPgen's Config_EIC.json and Test_EIC.json, wide enough not to cut
+# The sampling ranges are those of DEMPgen's Config_EIC.json, wide enough not to cut
 # into the generator's range of Q2, W and -t; t_max is the value those files get when Kin_tMax is absent.
 # The reference cross section exists for pi+ only (README.md); other setups run the event-record checks.
 # Names: <meson>[_<recoil>]_<EBEAM>x<HBEAM>[_<variation>].
@@ -68,6 +68,33 @@ pip_10x100:
   x_theta: [0, 100]
   t_max: 1.0
 
+# beam settings of the early-science simulation campaigns, in DEMPgen's luminosity table since v1.2.5
+# (earlier versions use 1e33 for them)
+pip_9x130:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 9
+  hbeam: 130
+  luminosity: 0.05384e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+  ci: true
+
+pip_9x275:
+  ejectile: pi+
+  recoil: neutron
+  ebeam: 9
+  hbeam: 275
+  luminosity: 0.06518e33
+  calc_method: Analytical
+  e_energy: [0.5, 2.5]
+  e_theta: [60, 175]
+  x_theta: [0, 100]
+  t_max: 1.0
+
 # the meson energy from DEMPgen's numerical root finder instead of the quadratic formula
 pip_5x100_solve:
   ejectile: pi+
@@ -106,7 +133,7 @@ kp_sigma0_5x100:
   x_theta: [0, 100]
   t_max: 1.0
 
-# listed among DEMPgen's ejectiles; v1.2.4 ends with a segmentation fault
+# listed among DEMPgen's ejectiles; v1.2.4 and v1.2.5 end with a segmentation fault
 pi0_5x100:
   ejectile: pi0
   recoil: proton

@@ -6,7 +6,7 @@
 # a reference calculation of the cross section (scripts/model.py).
 #
 # DEMPgen is taken from the container when it is there (executable DEMPgen on PATH, $DEMPgen set: Spack
-# package dempgen); otherwise DEMPGEN_VERSION of eic/DEMPgen is built here. Its source is fetched in both
+# package dempgen); otherwise DEMPGEN_VERSION of JeffersonLab/DEMPgen is built here. Its source is fetched in both
 # cases: the reference reads the generator's parametrization of the pi+ cross section from it.
 #
 #   snakemake --cores 4 dempgen                                    CI selection, 20000000 tries
@@ -23,8 +23,8 @@ DEMPGEN_DIR = "benchmarks/dempgen"
 with open(f"{DEMPGEN_DIR}/setups.yml") as setups_file:
     DEMPGEN_SETUPS = yaml.safe_load(setups_file)
 
-DEMPGEN_VERSION = str(config.get("DEMPGEN_VERSION", "v1.2.4"))   # tag or branch of DEMPGEN_REPOSITORY
-DEMPGEN_REPOSITORY = str(config.get("DEMPGEN_REPOSITORY", "https://github.com/eic/DEMPgen"))
+DEMPGEN_VERSION = str(config.get("DEMPGEN_VERSION", "v1.2.5"))   # tag or branch of DEMPGEN_REPOSITORY
+DEMPGEN_REPOSITORY = str(config.get("DEMPGEN_REPOSITORY", "https://github.com/JeffersonLab/DEMPgen"))
 DEMPGEN_BUILD = str(config.get("DEMPGEN_BUILD", "auto"))        # auto: only if the container has none; always
 DEMPGEN_N_EVENTS = int(config.get("DEMPGEN_N_EVENTS", 20000000))   # tries of the main sample
 DEMPGEN_N_SEED = int(config.get("DEMPGEN_N_SEED", 200000))        # tries of the two seed samples
@@ -120,7 +120,7 @@ cat {output}
 
 
 rule dempgen_generate:
-    """One DEMPgen run. DEMPgen 1.2.4 writes into $DEMPgen/data/output, so $DEMPgen is a directory of
+    """One DEMPgen run. DEMPgen writes into $DEMPgen/data/output, so $DEMPgen is a directory of
     the sample that links to the inputs of the installation; the Spack package's DEMPgen writes where
     DEMPGEN_OUTPUT_DIR says, which is set to the same place. A failing run leaves empty outputs and its
     exit status: the analysis reports it (test generator_runs)."""

@@ -381,12 +381,12 @@ def main():
             "## Event weights", "",
             "DEMPgen's weight over the weight recomputed from the event's four-vectors, median and central 95% of the events:", "",
             "| weight recomputed with | DEMPgen / recomputed |", "|---|---|",
-            f"| DEMPgen's expressions (v1.2.4, `DEMP_Reaction.cc`) | {interval(as_coded)} |",
+            f"| DEMPgen's expressions (v1.2.4 and v1.2.5, `DEMP_Reaction.cc`) | {interval(as_coded)} |",
             f"| the same, reference Jacobian dΩ*/dΩ | {interval(variants['flux coded, Jacobian reference'])} |",
             f"| the same, reference photon flux | {interval(variants['flux reference, Jacobian coded'])} |",
             f"| reference (both replaced) | {interval(variants['flux reference, Jacobian reference'])} |", "",
-            ("DEMPgen's weights are those of the expressions of v1.2.4. " if reproduced else
-             "DEMPgen's weights are **not** those of the expressions of v1.2.4: the two factors below do not explain this version. ")
+            ("DEMPgen's weights are those of the expressions of v1.2.4 and v1.2.5. " if reproduced else
+             "DEMPgen's weights are **not** those of the expressions of v1.2.4 and v1.2.5: the two factors below do not explain this version. ")
             + f"Against the reference they differ in the photon flux, by the constant (E_p + p_p)/M = {flux_ratio:.4g}, and in the "
             "Jacobian of the meson's solid angle, by a factor that depends on the event (README.md).", "",
             "![weights](weights.png)", ""]
