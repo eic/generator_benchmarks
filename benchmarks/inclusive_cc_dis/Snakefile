@@ -25,6 +25,15 @@ INCLUSIVE_CC_DIS_N_EVENTS = int(config.get("INCLUSIVE_CC_DIS_N_EVENTS", 100000))
 INCLUSIVE_CC_DIS_SEED = int(config.get("INCLUSIVE_CC_DIS_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
 INCLUSIVE_CC_DIS_RIVET = "sim_output/inclusive_cc_dis/rivet"
 INCLUSIVE_CC_DIS_GENERATORS = ["pythia8", "sherpa", "herwig", "djangoh"]
+# samples with QED radiation, shown next to the Born reference of the named generator but not checked
+INCLUSIVE_CC_DIS_INFORMATION = {"djangoh_rad": "djangoh", "herwig_rad": "herwig"}
+INCLUSIVE_CC_DIS_SAMPLES = INCLUSIVE_CC_DIS_GENERATORS + list(INCLUSIVE_CC_DIS_INFORMATION)
+# DJANGOH: GSW-PARAM (electroweak scheme and corrections), integration and sampling of the charged-current
+# channels (non-radiative, leptonic radiation, quarkonic radiation, not activated)
+INCLUSIVE_CC_DIS_DJANGOH = {
+    "djangoh": {"label": "born", "gsw": "2 0 0 0 0 0 0 0 0 0 0", "integrate": "1 0 0 0", "sample": "1 0 0 0"},
+    "djangoh_rad": {"label": "radiative", "gsw": "2 1 3 1 0 0 2 0 0 0 0", "integrate": "1 20 0 0", "sample": "1 1 0 0"},
+}
 # the generators start below the fiducial range in Q2, so that events can migrate into the
 # Jacquet-Blondel fiducial range from below
 INCLUSIVE_CC_DIS_Q2_MARGIN = 0.5
@@ -61,7 +70,9 @@ def inclusive_cc_dis_q2min(wildcards):
 
 wildcard_constraints:
     CC_SETUP="|".join(re.escape(k) for k in INCLUSIVE_CC_DIS_SETUPS),
-    CC_GENERATOR="|".join(INCLUSIVE_CC_DIS_GENERATORS),
+    CC_GENERATOR="|".join(INCLUSIVE_CC_DIS_SAMPLES),
+    CC_DJANGOH="|".join(INCLUSIVE_CC_DIS_DJANGOH),
+    CC_HERWIG="herwig|herwig_rad",
     CC_REFERENCE="|".join(INCLUSIVE_CC_DIS_GENERATORS + ["common"]),
 
 
@@ -183,26 +194,28 @@ python3 $script sherpa --log $log --events {params.nevents} --output sample.json
 rule inclusive_cc_dis_herwig:
     """Herwig 7: MEDISCC at leading order with the angular-ordered shower, the setup's PDF set for the
     matrix element, the shower and the remnant, no upper limit on Q2 (its default is 100 GeV2), and no
-    PDF for the electron beam (its default radiates photons before the hard process; README.md). The
+    PDF for the electron beam (its default radiates photons before the hard process; README.md).
+    `herwig_rad` (for information) keeps that default. The
     `get` lines at the end of the input are read by sample_info.py."""
     input:
         pdfsets=INCLUSIVE_CC_DIS_PDFSETS_DONE,
         script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/sample_info.py",
     output:
-        hepmc=temp("sim_output/inclusive_cc_dis/{CC_SETUP}/herwig/events.hepmc"),
-        info="sim_output/inclusive_cc_dis/{CC_SETUP}/herwig/sample.json",
-        card="sim_output/inclusive_cc_dis/{CC_SETUP}/herwig/DIS.in",
+        hepmc=temp("sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_HERWIG}/events.hepmc"),
+        info="sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_HERWIG}/sample.json",
+        card="sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_HERWIG}/DIS.in",
     log:
-        "logs/inclusive_cc_dis/{CC_SETUP}/herwig.log",
+        "logs/inclusive_cc_dis/{CC_SETUP}/{CC_HERWIG}.log",
     params:
-        dir="sim_output/inclusive_cc_dis/{CC_SETUP}/herwig",
+        dir="sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_HERWIG}",
         setup=inclusive_cc_dis_setup,
         q2min=inclusive_cc_dis_q2min,
         pdfsets=INCLUSIVE_CC_DIS_PDFSETS,
         nevents=INCLUSIVE_CC_DIS_N_EVENTS,
         seed=INCLUSIVE_CC_DIS_SEED,
-        lepton_pdf=INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF,
-        no_lepton_pdf="" if INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF == "default" else "set /Herwig/Particles/e-:PDF /Herwig/Partons/NoPDF",
+        lepton_pdf=lambda w: "default" if w.CC_HERWIG == "herwig_rad" else INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF,
+        no_lepton_pdf=lambda w: "" if w.CC_HERWIG == "herwig_rad" or INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF == "default"
+                      else "set /Herwig/Particles/e-:PDF /Herwig/Partons/NoPDF",
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
@@ -260,25 +273,28 @@ rule inclusive_cc_dis_djangoh:
     corrections; only the non-radiative channel) with the setup's LHAPDF set and an unpolarised
     electron beam. The cuts (ICUT = 3) are on Q2, y and W of the neutrino, from the margin below the
     fiducial lower edges. DJANGOH writes HepMC3 itself (code word HEPMC3; electron along +z), and only
-    the events that got a hadronic final state. Its random numbers start from a built-in seed."""
+    the events that got a hadronic final state. Its random numbers start from a built-in seed.
+    `djangoh_rad` (for information) has DJANGOH's default corrections and the channel with leptonic
+    radiation."""
     input:
         pdfsets=INCLUSIVE_CC_DIS_PDFSETS_DONE,
         script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/sample_info.py",
         nc=f"{INCLUSIVE_DIS_DIR}/scripts/djangoh_info.py",
     output:
-        hepmc=temp("sim_output/inclusive_cc_dis/{CC_SETUP}/djangoh/events.hepmc"),
-        info="sim_output/inclusive_cc_dis/{CC_SETUP}/djangoh/sample.json",
-        card="sim_output/inclusive_cc_dis/{CC_SETUP}/djangoh/djangoh.in",
+        hepmc=temp("sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_DJANGOH}/events.hepmc"),
+        info="sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_DJANGOH}/sample.json",
+        card="sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_DJANGOH}/djangoh.in",
     log:
-        "logs/inclusive_cc_dis/{CC_SETUP}/djangoh.log",
+        "logs/inclusive_cc_dis/{CC_SETUP}/{CC_DJANGOH}.log",
     params:
-        dir="sim_output/inclusive_cc_dis/{CC_SETUP}/djangoh",
+        dir="sim_output/inclusive_cc_dis/{CC_SETUP}/{CC_DJANGOH}",
         setup=inclusive_cc_dis_setup,
         q2min=inclusive_cc_dis_q2min,
         ymin=lambda w: INCLUSIVE_CC_DIS_Q2_MARGIN * INCLUSIVE_CC_DIS_SETUPS[w.CC_SETUP]["y"][0],
         wmin=lambda w: (INCLUSIVE_CC_DIS_Q2_MARGIN * INCLUSIVE_CC_DIS_SETUPS[w.CC_SETUP]["w2"]) ** 0.5,
         pdfsets=INCLUSIVE_CC_DIS_PDFSETS,
         nevents=INCLUSIVE_CC_DIS_N_EVENTS,
+        mode=lambda w: INCLUSIVE_CC_DIS_DJANGOH[w.CC_DJANGOH],
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
@@ -289,13 +305,13 @@ cat > {output.card} <<EOF
 OUTFILENAM
 djangoh
 TITLE
-{wildcards.CC_SETUP} charged current, born
+{wildcards.CC_SETUP} charged current, {params.mode[label]}
 EL-BEAM
  {params.setup[ebeam]} 0.0 -1
 PR-BEAM
  {params.setup[hbeam]} 0.0
 GSW-PARAM
- 2 0 0 0 0 0 0 0 0 0 0
+ {params.mode[gsw]}
 KINEM-CUTS
  3 1.0D-5 1.0D0 {params.ymin} 1.0D0 {params.q2min} 1.0D8 {params.wmin}
 EGAM-MIN
@@ -303,13 +319,13 @@ EGAM-MIN
 INT-OPT-NC
  0 0 0 0 0 0 0 0 0
 INT-OPT-CC
- 1 0 0 0
+ {params.mode[integrate]}
 INT-POINTS
  50000
 SAM-OPT-NC
  0 0 0 0 0 0 0 0 0
 SAM-OPT-CC
- 1 0 0 0
+ {params.mode[sample]}
 STRUCTFUNC
  0 2 $pdf
 FLONG
@@ -326,7 +342,7 @@ cd {params.dir}
 rm -f djangoh_out.dat djangoh_evt.dat djangoh_rnd.dat djangoh_smp.dat djangoh.hepmc3 events.hepmc
 djangoh < djangoh.in > $log 2>&1
 mv djangoh.hepmc3 events.hepmc
-python3 $script djangoh --out djangoh_out.dat --output sample.json >> $log 2>&1
+python3 $script djangoh --out djangoh_out.dat --note mode={params.mode[label]} --output sample.json >> $log 2>&1
 """
 
 
@@ -406,7 +422,7 @@ LHAPDF_DATA_PATH=$PWD/{params.pdfsets} python3 {input.script} --ebeam {params.se
 rule inclusive_cc_dis_plots:
     """Every histogram of the analysis, the generators overlaid (rivet-mkhtml)."""
     input:
-        yoda=expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.yoda", CC_GENERATOR=INCLUSIVE_CC_DIS_GENERATORS),
+        yoda=expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.yoda", CC_GENERATOR=INCLUSIVE_CC_DIS_SAMPLES),
         plot=f"{INCLUSIVE_CC_DIS_RIVET}/MC_EIC_CCDIS.plot",
     output:
         directory("results/inclusive_cc_dis/{CC_SETUP}/plots"),
@@ -414,7 +430,7 @@ rule inclusive_cc_dis_plots:
         "logs/inclusive_cc_dis/{CC_SETUP}/plots.log",
     params:
         rivet=INCLUSIVE_CC_DIS_RIVET,
-        inputs=lambda w: " ".join(f"results/inclusive_cc_dis/{w.CC_SETUP}/{g}.yoda:Title={g}" for g in INCLUSIVE_CC_DIS_GENERATORS),
+        inputs=lambda w: " ".join(f"results/inclusive_cc_dis/{w.CC_SETUP}/{g}.yoda:Title={g}" for g in INCLUSIVE_CC_DIS_SAMPLES),
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 RIVET_ANALYSIS_PATH=$PWD/{params.rivet} RIVET_PLOT_PATH=$PWD/{params.rivet} rivet-mkhtml -o {output} {params.inputs} > {log} 2>&1
@@ -423,8 +439,8 @@ RIVET_ANALYSIS_PATH=$PWD/{params.rivet} RIVET_PLOT_PATH=$PWD/{params.rivet} rive
 
 rule inclusive_cc_dis_compare:
     input:
-        expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.yoda", CC_GENERATOR=INCLUSIVE_CC_DIS_GENERATORS),
-        expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.json", CC_GENERATOR=INCLUSIVE_CC_DIS_GENERATORS),
+        expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.yoda", CC_GENERATOR=INCLUSIVE_CC_DIS_SAMPLES),
+        expand("results/inclusive_cc_dis/{{CC_SETUP}}/{CC_GENERATOR}.json", CC_GENERATOR=INCLUSIVE_CC_DIS_SAMPLES),
         expand("results/inclusive_cc_dis/{{CC_SETUP}}/reference_{CC_REFERENCE}.json", CC_REFERENCE=INCLUSIVE_CC_DIS_GENERATORS + ["common"]),
         setups=f"{INCLUSIVE_CC_DIS_DIR}/setups.yml",
         binning=f"{INCLUSIVE_CC_DIS_DIR}/rivet/binning.json",
@@ -437,10 +453,11 @@ rule inclusive_cc_dis_compare:
         "results/inclusive_cc_dis/{CC_SETUP}/cross_sections.png",
     params:
         generators=" ".join(INCLUSIVE_CC_DIS_GENERATORS),
+        information=" ".join(f"{g}:{r}" for g, r in INCLUSIVE_CC_DIS_INFORMATION.items()),
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 python3 {input.script} --setups {input.setups} --setup {wildcards.CC_SETUP} --binning {input.binning} \
-  --results results/inclusive_cc_dis/{wildcards.CC_SETUP} {params.generators}
+  --results results/inclusive_cc_dis/{wildcards.CC_SETUP} --information {params.information} -- {params.generators}
 """
 
 

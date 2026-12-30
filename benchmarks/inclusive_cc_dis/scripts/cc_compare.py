@@ -82,7 +82,7 @@ def test(setup, name, title, description, quantity, value, error, low, high):
     return t
 
 
-def figure(path, setup_name, setup, samples, references):
+def figure(path, setup_name, setup, samples, references, reference_of):
     """Cross section per bin against Q2, x, y of the neutrino; below, each generator over its reference,
     from the neutrino and from the hadronic final state."""
     fig, axes = plt.subplots(3, len(VARIABLES), figsize=(4.6 * len(VARIABLES), 7.4), sharex="col",
@@ -93,16 +93,17 @@ def figure(path, setup_name, setup, samples, references):
         reference = np.array(common["histograms"][name])
         filled = reference > 0.002 * reference.sum()
         for generator, sample in samples.items():
-            own = np.array(references[generator]["histograms"][name])
+            own = np.array(references[reference_of.get(generator, generator)]["histograms"][name])
+            face = "none" if generator in reference_of else COLOR[generator]
             for axis, histogram in ((middle, name), (bottom, f"{name}_jb")):
                 values, errors, edges = sample.histogram(histogram)
                 centres = 0.5 * (edges[1:] + edges[:-1])
                 keep = filled & (values > 0)
                 if histogram == name:
                     top.errorbar(centres[keep], values[keep], yerr=errors[keep], fmt=MARKER[generator], ms=3.5, lw=1,
-                                 color=COLOR[generator], label=LABEL[generator])
+                                 color=COLOR[generator], mfc=face, label=LABEL[generator])
                 axis.errorbar(centres[keep], values[keep] / own[keep], yerr=errors[keep] / own[keep],
-                              fmt=MARKER[generator], ms=3.5, lw=1, color=COLOR[generator])
+                              fmt=MARKER[generator], ms=3.5, lw=1, color=COLOR[generator], mfc=face)
         top.stairs(reference, edges, color=INK, lw=1.1, label="reference, G_F")
         top.set_yscale("log")
         top.set_ylim(0.3 * reference[filled].min(), 2.5 * reference[filled].max())
@@ -143,16 +144,22 @@ def main():
     parser.add_argument("--setup", required=True)
     parser.add_argument("--binning", required=True)
     parser.add_argument("--results", required=True)
+    parser.add_argument("--information", nargs="*", default=[], metavar="SAMPLE:GENERATOR",
+                        help="samples (with QED radiation) that get the same numbers against the reference of "
+                             "GENERATOR and are drawn, but add no check")
     parser.add_argument("generators", nargs="+")
     args = parser.parse_args()
+    reference_of = dict(item.split(":") for item in args.information)
     results = Path(args.results)
     setup = yaml.safe_load(Path(args.setups).read_text())[args.setup]
     binning = json.loads(Path(args.binning).read_text())
     references = {name: json.loads((results / f"reference_{name}.json").read_text()) for name in args.generators + ["common"]}
-    samples = {g: Sample(results / f"{g}.yoda", json.loads((results / f"{g}.json").read_text())) for g in args.generators}
+    samples = {g: Sample(results / f"{g}.yoda", json.loads((results / f"{g}.json").read_text()))
+               for g in args.generators + list(reference_of)}
     common = references["common"]
 
-    tests, comparison = [], {"setup": args.setup, "generators": {}}
+    checked, comparison = [], {"setup": args.setup, "generators": {}, "information": {}}
+    tests = checked
     tests.append(test(args.setup, "reference_convergence", "Reference: convergence of the integration",
                       "Relative change of the reference cross section when the grid is halved in both directions",
                       "relative change", max(r["convergence"] for r in references.values()), 0.0, 0.0, CONVERGENCE_MAX))
@@ -171,8 +178,10 @@ def main():
                 "|---|---|---|---|---|---|---|"]
     details = []
     for generator, sample in samples.items():
-        reference = references[generator]
+        reference = references[reference_of.get(generator, generator)]
         name = LABEL[generator]
+        # the checks of a sample that is shown for information are not counted
+        tests = checked if generator not in reference_of else []
         parameters = sample.info["parameters"]
         # the analysis and the reference must bin alike
         for variable, (n, low, high) in binning["histograms"].items():
@@ -241,7 +250,7 @@ def main():
         y_ratio, q2_ratio = sample.counter("sum_y_ratio")[0] / sigma, sample.counter("sum_q2_ratio")[0] / sigma
         n_charged = sample.counter("sum_charged")[0] / sigma
         own_over_common = reference["cross_section_pb"] / common["cross_section_pb"]
-        comparison["generators"][generator] = {
+        comparison["information" if generator in reference_of else "generators"][generator] = {
             "version": sample.info.get("version"), "parameters": parameters,
             "cross_section_events_pb": sample.info["cross_section_pb"],
             "cross_section_events_error_pb": sample.info.get("cross_section_error_pb"),
@@ -258,13 +267,15 @@ def main():
             "jb_fiducial_pb": jb, "jb_fiducial_error_pb": jb_error, "jb_over_neutrino": jb / sigma, "jb_both_over_neutrino": both / sigma,
             "mean_y_ratio": y_ratio, "mean_q2_ratio": q2_ratio, "mean_charged": n_charged, "events": sample.n_events,
         }
-        table.append(f"| {name} {sample.info.get('version', '')} | {sample.info['cross_section_pb']:.4g} | "
+        table.append(f"| {name} {sample.info.get('version', '')}{' (not checked)' if generator in reference_of else ''} | "
+                     f"{sample.info['cross_section_pb']:.4g} | "
                      f"{sigma:.4g} ± {error:.2g} | {reference['cross_section_pb']:.4g} | {ratio:.4f} ± {ratio_error:.4f} | "
                      f"{hard / reference['cross_section_pb']:.4f} | "
                      f"{worst[0]:+.3f} ± {worst[1]:.3f} ({worst[3]} {edge(worst[2]['low'])} to {edge(worst[2]['high'])}) | "
                      f"{fractions['x_shifted']:.3f} | {fractions['q2_shifted']:.4f} | {rejected:.4f} | {unbalanced:.2g} |")
-        parameter_table.append(f"| {name} | {coupling(parameters)} | {parameters['mw']:g} | "
-                               + ", ".join(f"{v:.4g}" for v in parameters["ckm"]) + f" | {own_over_common:.4f} |")
+        if generator not in reference_of:
+            parameter_table.append(f"| {name} | {coupling(parameters)} | {parameters['mw']:g} | "
+                                   + ", ".join(f"{v:.4g}" for v in parameters["ckm"]) + f" | {own_over_common:.4f} |")
         flavour_table.append(f"| {name} | " + " | ".join(f"{incoming.get(f, (0.0, 0.0))[0]:.4f}" for f in (2, 4, -1, -3, -5))
                              + f" | {off:.4f} |")
         flavour_table.append(f"| its reference | " + " | ".join(f"{reference['incoming'].get(str(f), 0):.4f}" for f in (2, 4, -1, -3, -5))
@@ -279,8 +290,9 @@ def main():
             details.append(f"| {label} | " + " | ".join(cells + [""] * (N_GROUPS - len(cells))) + " |")
         details.append("")
 
-    figure(results / "cross_sections.png", args.setup, setup, samples, references)
+    figure(results / "cross_sections.png", args.setup, setup, samples, references, reference_of)
 
+    tests = checked
     n_pass = sum(t["result"] == "pass" for t in tests)
     lines = [f"# Inclusive charged-current DIS, {args.setup}", "",
              f"e⁻ p → ν X at {setup['ebeam']}×{setup['hbeam']} GeV, Q² > {setup['q2'][0]:g} GeV², "
@@ -294,7 +306,10 @@ def main():
         "σ of the events: what the generator reports for the events it wrote. σ fiducial: from the scattered neutrino. "
         "Hard process / reference: the fiducial cross section when Q², x, y are taken from the scale and the parton momentum "
         "fraction the generator records (GenPdfInfo). x shifted, Q² shifted: part of the fiducial events whose neutrino x (Q²) "
-        "is more than 2% from the recorded one. Rejected: part of the hard-process events the generator did not write.", "",
+        "is more than 2% from the recorded one. Rejected: part of the hard-process events the generator did not write."
+        + (" Open markers and \"not checked\": " + ", ".join(LABEL[g] for g in reference_of)
+           + ", against the Born reference of the same generator, for information; Q², x, y are those of the neutrino, "
+           "whatever was radiated." if reference_of else ""), "",
         "![cross sections](cross_sections.png)", "",
         "Points: generators; line: reference with the Fermi constant. Lower panels: each generator over its own reference, "
         f"with Q², x, y from the neutrino and from the hadronic final state (JB); band: ±{SHAPE_TOLERANCE:.0%}.", "",

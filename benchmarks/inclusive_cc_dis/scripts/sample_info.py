@@ -101,16 +101,17 @@ def djangoh(args):
     with open(args.out, errors="replace") as f:
         run = djangoh_info.parse(f.read())
     lpar = run["parameters"]["lpar"]
-    if lpar[2] != 0 or lpar[4] != 2:
+    if lpar[4] != 2:
         raise SystemExit("djangoh: sample_info.py knows the coupling of the Born term with G_mu fixed only "
-                         f"(LPAR(2) = 0, LPAR(4) = 2), not LPAR(2) = {lpar[2]}, LPAR(4) = {lpar[4]}")
+                         f"(LPAR(4) = 2), not LPAR(4) = {lpar[4]}")
     mw, mz = run["parameters"]["m_w"], run["parameters"]["m_z"]
     return {"generator": "djangoh", "version": run["version"],
             "cross_section_pb": 1e3 * run["cross_section_nb"], "cross_section_error_pb": 1e3 * run["cross_section_error_nb"],
             "cross_section_integrated_pb": 1e3 * run["cross_section_integrated_nb"],
             "events": run["events"], "rejected_fraction": run["rejected_fraction"],
             "parameters": {"coupling": "gf", "gf": G_MU, "mw": mw, "ckm": [1, 0, 0, 0, 1, 0]},
-            "djangoh": {"m_z": mz, "sin2w": 1 - (mw / mz) ** 2, "cuts": run["parameters"]["cuts"]}}
+            "djangoh": {"m_z": mz, "sin2w": 1 - (mw / mz) ** 2, "cuts": run["parameters"]["cuts"],
+                        "corrections": lpar[2] != 0, "channels_pb": {k: 1e3 * v for k, v in run["channels_nb"].items()}}}
 
 
 def main():

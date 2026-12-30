@@ -36,6 +36,12 @@ setups.yml ─┬─ Pythia 8  (ff2ff(t:W)) ──┐                          �
 | `sherpa` | `11 93 -> 12 93`, Amegic, default scale | G_F (`EW_SCHEME: Gmu`) | diagonal | no QED radiation, no multiple interactions |
 | `herwig` | `MEDISCC`, angular-ordered shower | G_F (`GMuScheme`) | full | no PDF for the electron beam (finding 2), no upper Q² limit |
 | `djangoh` | HERACLES charged current, non-radiative channel only (`INT-OPT-CC`, `SAM-OPT-CC` `1 0 0 0`; all neutral-current channels 0), LEPTO and JETSET for the hadronic final state | G_μ (`GSW-PARAM` `2 0 0 0 0 0 0 0 0 0 0`: G_μ fixed, no QED or weak corrections, no running α) | none in the cross section (finding 7) | electron beam polarisation 0 (`EL-BEAM` `E 0.0 -1`); `STRUCTFUNC` `0 2 <LHAPDF id>`; `FLONG` 0 |
+| `herwig_rad` | `herwig` with Herwig's default PDF for the electron beam (`LeptonLeptonPDF`): collinear photons before the hard process; **not checked** | G_F | full | as `herwig`, `e-:PDF` left at its default (findings 2, 9) |
+| `djangoh_rad` | `djangoh` with leptonic QED radiation (`INT-OPT-CC` `1 20 0 0`, `SAM-OPT-CC` `1 1 0 0`); **not checked** | G_μ | none in the cross section | `GSW-PARAM` `2 1 3 1 0 0 2 0 0 0 0` (DJANGOH's defaults: one-loop corrections, leptonic QED, photon self energy); M_W = 80.3729 GeV (finding 9) |
+
+The two `_rad` samples are for information: they go through the same analysis, are compared with the
+Born reference of `herwig` and `djangoh`, are drawn with open markers and add no check. There is no
+such sample of Pythia 8 (finding 9).
 
 All use one LHAPDF set for the proton (`pdf` of the setup) and start at 0.5 times the lower Q² edge of
 the fiducial range. DJANGOH has no cut it imposes by itself beyond its card: `KINEM-CUTS` with ICUT = 3
@@ -84,13 +90,18 @@ NNPDF31_nnlo_as_0118_mc, 100000 events per sample, Q² > 100 GeV², 0.01 < y < 0
 | | Sherpa | 4.709 ± 0.017 | 4.892 | 0.963 ± 0.004 | 0.963 | −7.0 % (x < 0.13) | 0 | 0 | 4.9 % | 0.999 |
 | | Herwig 7 | 4.849 ± 0.018 | 4.892 | 0.991 ± 0.004 | 0.991 | −2.0 % | 0.4 % | 0.3 % | 0.8 % | 0.996 |
 | | DJANGOH | 4.913 ± 0.018 | 4.893 | 1.004 ± 0.004 | 1.004 | +1.8 % | 0 | 0 | 0.003 % | 0.996 |
+| | Herwig 7 with QED radiation (not checked) | 4.696 ± 0.017 | 4.892 | 0.960 ± 0.004 | 0.960 | −10.6 % (x > 0.4) | 11.3 % | 11.5 % | 0.8 % | 0.993 |
+| | DJANGOH with QED radiation (not checked) | 4.878 ± 0.018 | 4.893 | 0.997 ± 0.004 | 0.997 | −6.2 % (y < 0.3) | 13.6 % | 20.1 % | 0.03 % | 0.994 |
 | `ep_18x275` | Pythia 8 | 22.81 ± 0.08 | 22.80 | 1.001 ± 0.003 | 0.994 | +1.4 % | 1.0 % | 0.4 % | 0 | 0.997 |
 | | Sherpa | 16.85 ± 0.06 | 22.95 | 0.734 ± 0.003 | 0.734 | −51.8 % (x > 0.32) | 0 | 0 | 28.1 % | 0.999 |
 | | Herwig 7 | 22.87 ± 0.08 | 22.95 | 0.996 ± 0.003 | 0.996 | −2.2 % | 0.5 % | 0.3 % | 0.5 % | 0.991 |
 | | DJANGOH | 23.04 ± 0.08 | 22.97 | 1.003 ± 0.003 | 1.004 | +1.8 % | 0 | 0 | 0 | 0.998 |
+| | Herwig 7 with QED radiation (not checked) | 22.27 ± 0.08 | 22.95 | 0.970 ± 0.003 | 0.970 | −10.7 % (x > 0.32) | 14.1 % | 12.3 % | 0.5 % | 0.995 |
+| | DJANGOH with QED radiation (not checked) | 22.86 ± 0.08 | 22.97 | 0.995 ± 0.003 | 0.996 | −8.6 % (x > 0.32) | 17.5 % | 22.4 % | 0 | 0.999 |
 
 G_F reference: 4.892 pb (10×100), 22.95 pb (18×275). 46 of 58 checks pass (36 of 44 without DJANGOH,
-whose addition changes no number of the other generators). The 12 failures: Sherpa's `cross_section`,
+whose addition changes no number of the other generators; the samples with QED radiation add no
+check and change no number either). The 12 failures: Sherpa's `cross_section`,
 `shape`, `flavour`, `rejected` in both setups (item 3), DJANGOH's `flavour` and `momentum` in both
 setups (items 7, 8). The benchmark result is **fail** until these are resolved.
 
@@ -164,9 +175,31 @@ not from the benchmark's samples.
    sample of 20000 events at 18×275 GeV†, 120 are off by more than 0.1 GeV and 7 by more than 1 GeV,
    ΔE and Δp_z of opposite sign. Jacquet–Blondel is not visibly affected (σ(JB)/σ(ν) 0.996, 0.998;
    ⟨y_JB/y⟩ 0.996, 0.995). Mean charged multiplicity at 18×275 GeV: 15.5.
+9. **With QED radiation** (information, not a check; Q², x, y from the neutrino, whatever was
+   radiated; reference: the Born one of the same generator):
+   - **DJANGOH** (leptonic O(α), with the virtual and soft part): the fiducial cross section is
+     0.997 ± 0.004 and 0.995 ± 0.003 of the Born reference (Born sample: 1.004, 1.003), i.e.
+     −0.7 % and −0.8 % with errors of 0.5 %; in bins down to −6.2 % (y < 0.3, 10×100) and −8.6 %
+     (x > 0.32, 18×275). The neutrino's x (Q²) is more than 2 % from that at the W vertex in 14–18 %
+     (20–22 %) of the cross section. The radiative channel is 29 % and 34 % of the generated cross
+     section (1.87 of 6.44 pb, 9.15 of 26.63 pb). The cross section from x and Q² at the W vertex
+     is 1.000 and 1.001 of the Born reference. Four-momentum is not conserved to 10⁻⁴ √s in 23 %
+     (10×100) and 3.0 % (18×275) of the fiducial cross section, against 6.3 % and 1.6 % at Born level.
+   - **Herwig 7** (collinear photons from its default electron PDF): 0.960 ± 0.004 and
+     0.970 ± 0.003, −10.6 % and −10.7 % at the highest x; x (Q²) shifted in 11–14 % (11–12 %). This
+     is the setting of finding 2, kept as a sample; against its Born sample the integral changes by −3.1 % and
+     −2.6 %, DJANGOH's by −0.7 % and −0.8 %; both corrections are negative at the highest x.
+   - **Pythia 8: no sample.** There is no charged lepton in the final state to radiate, and with the
+     electron's parton distribution (`PDF:lepton = on`, space-like QED shower on) Pythia does not
+     sample the cross section: 34 ± 15 pb† in 20000 events at 18×275 GeV against 26.35 ± 0.05 pb of
+     the Born sample, as for the neutral current (finding 9 there).
+   - Jacquet–Blondel: ⟨y_JB/y⟩ falls to 0.977 and 0.968 (DJANGOH) and 0.968 and 0.955 (Herwig 7)
+     from 0.995 to 0.998 without radiation, the neutrino's y being larger than the hadrons' when a
+     photon was radiated; σ(JB)/σ(ν) stays at 0.993 to 0.999.
 
-Not tested for DJANGOH: QED radiation and electroweak corrections in the charged current (the
-neutral-current benchmark has a radiative sample for information; none here), a polarised electron
+Not tested for DJANGOH: weak corrections and quarkonic radiation in the charged current (the
+radiative sample has DJANGOH's default corrections and leptonic radiation only; it was not compared
+with another O(α) calculation), where its radiative record loses four-momentum, a polarised electron
 beam, e⁺, other PDF sets, a different seed, LEPTO's and JETSET's settings (all defaults), and which
 quark-mixing values LEPTO uses.
 
@@ -200,7 +233,7 @@ snakemake --cores 1 inclusive_cc_dis_check                              # non-ze
 | `INCLUSIVE_CC_DIS_PYTHIA8_ALPHAEM` | -1 | `SigmaProcess:alphaEMorder`: -1 α(M_Z), 0 α(0), 1 running (finding 1) |
 | `INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF` | `none` | `default` keeps Herwig's PDF for the electron beam (finding 2) |
 
-A full run takes 13 minutes on 4 cores. The top-level `Snakefile` has to include the neutral-current
+A full run takes about 15 minutes on 4 cores (33 minutes measured together with `inclusive_dis`). The top-level `Snakefile` has to include the neutral-current
 benchmark's Snakefile before this one.
 
 ## Outputs
