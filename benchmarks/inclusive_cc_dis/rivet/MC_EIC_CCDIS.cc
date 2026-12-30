@@ -1,6 +1,7 @@
 // -*- C++ -*-
 #include "Rivet/Analysis.hh"
 #include "Rivet/Projections/FinalState.hh"
+#include "Rivet/Projections/Beam.hh"
 
 namespace Rivet {
 
@@ -42,7 +43,8 @@ namespace Rivet {
       book(_c["charged"], "sum_charged");        // sum over fiducial events of the charged multiplicity
       book(_c["y_ratio"], "sum_y_ratio");        // sum over fiducial events of y(JB) / y
       book(_c["q2_ratio"], "sum_q2_ratio");      // ... of Q2(JB) / Q2
-      // against the hard process the generator records (GenPdfInfo: parton momentum fraction, scale, flavour)
+      // against the hard process the generator records (GenPdfInfo: parton momentum fraction, scale, flavour;
+      // DJANGOH: event attributes)
       book(_c["recorded"], "recorded");          // fiducial events with that record
       book(_c["x_shifted"], "x_shifted");        // ... whose x differs from the recorded one by more than 2%
       book(_c["q2_shifted"], "q2_shifted");      // ... whose Q2 differs from the recorded scale^2 by more than 2%
@@ -119,11 +121,29 @@ namespace Rivet {
       }
 
       // the hard process as the generator records it
+      // (GenPdfInfo, or the event attributes dtrueX, dtrueQ2 and dstruckparton of DJANGOH: x and Q2 at the
+      // boson vertex and the struck quark)
       const auto record = event.genEvent()->pdf_info();
-      const bool recorded = record && record->scale > 0.0;
-      const int side = recorded && (abs(record->parton_id[0]) <= 6 || record->parton_id[0] == 21) ? 0 : 1;
+      bool recorded = record && record->scale > 0.0, attributes = false;
+      double x_rec = -1.0, Q2_rec = -1.0;
+      int id_rec = 0;
       if (recorded) {
-        const double Q2_rec = sqr(record->scale), x_rec = record->x[side];
+        const int side = (abs(record->parton_id[0]) <= 6 || record->parton_id[0] == 21) ? 0 : 1;
+        x_rec = record->x[side];
+        Q2_rec = sqr(record->scale);
+        id_rec = record->parton_id[side];
+      } else {
+        const auto xa = event.genEvent()->attribute<HepMC3::DoubleAttribute>("dtrueX");
+        const auto qa = event.genEvent()->attribute<HepMC3::DoubleAttribute>("dtrueQ2");
+        const auto ia = event.genEvent()->attribute<HepMC3::IntAttribute>("dstruckparton");
+        if (xa && qa && ia && xa->value() > 0.0 && qa->value() > 0.0) {
+          recorded = attributes = true;
+          x_rec = xa->value();
+          Q2_rec = qa->value();
+          id_rec = ia->value();
+        }
+      }
+      if (recorded) {
         const double y_rec = Q2_rec / (x_rec * (s - P.mass2()));
         if (fiducial(Q2_rec, y_rec, P.mass2() + Q2_rec * (1.0 - x_rec) / x_rec)) {
           _c["fiducial_rec"]->fill();
@@ -155,14 +175,13 @@ namespace Rivet {
       if (imbalance > 1e-4) _c["unbalanced"]->fill();
 
       if (recorded) {
-        const double xr = x / record->x[side], qr = Q2 / sqr(record->scale);
+        const double xr = x / x_rec, qr = Q2 / Q2_rec;
         _c["recorded"]->fill();
         _h["x_ratio"]->fill(min(xr, 1.999));
         _h["q2_ratio"]->fill(min(qr, 1.999));
         if (fabs(xr - 1.0) > 0.02) _c["x_shifted"]->fill();
         if (fabs(qr - 1.0) > 0.02) _c["q2_shifted"]->fill();
-        const int id = record->parton_id[side];
-        _h["flavour"]->fill(id == 21 ? 0 : id);
+        _h["flavour"]->fill(id_rec == 21 ? 0 : id_rec);
       }
 
       // The quark line: go up the neutrino's copies to the vertex with the lepton; the quarks are there
@@ -186,6 +205,24 @@ namespace Rivet {
           for (const Particle& w_child : child.children()) if (PID::isQuark(w_child.pid())) q_out = w_child.pid();
           for (const Particle& w_child : child.children())
             for (const Particle& partner : w_child.parents()) if (PID::isQuark(partner.pid())) q_in = partner.pid();
+        }
+      }
+      // DJANGOH draws the W without an end; the proton's vertex has the struck quark (event attribute
+      // dstruckparton) and LEPTO's partons. The outgoing quark is the nearest quark below that vertex
+      // whose charge is the struck quark's minus that of the W+ the electron takes away.
+      if ((q_in == 0 || q_out == 0) && attributes && PID::isQuark(id_rec)) {
+        q_in = id_rec;
+        q_out = 0;
+        // (the beams of this event: those the analysis holds are the first event's)
+        const ParticlePair own = Rivet::beams(event);
+        Particles level = (own.first.isChargedLepton() ? own.second : own.first).children();
+        for (int depth = 0; depth < 6 && q_out == 0 && !level.empty(); ++depth) {
+          Particles next;
+          for (const Particle& p : level) {
+            if (q_out == 0 && PID::isQuark(p.pid()) && p.charge3() == PID::charge3(q_in) - 3) q_out = p.pid();
+            for (const Particle& child : p.children()) next.push_back(child);
+          }
+          level = next;
         }
       }
       if (q_in != 0 && q_out != 0) {

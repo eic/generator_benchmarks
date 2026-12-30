@@ -1,5 +1,5 @@
-# Inclusive charged-current DIS benchmark: e- p -> nu X at leading order in Pythia 8, Herwig 7 and
-# Sherpa against a reference calculation (scripts/cc_reference.py) with the same parton distributions
+# Inclusive charged-current DIS benchmark: e- p -> nu X at leading order in Pythia 8, Herwig 7, Sherpa
+# and DJANGOH against a reference calculation (scripts/cc_reference.py) with the same parton distributions
 # and each generator's electroweak parameters.
 #
 # Built on the neutral-current benchmark (benchmarks/inclusive_dis, included before this file): its
@@ -24,7 +24,7 @@ with open(f"{INCLUSIVE_CC_DIS_DIR}/setups.yml") as setups_file:
 INCLUSIVE_CC_DIS_N_EVENTS = int(config.get("INCLUSIVE_CC_DIS_N_EVENTS", 100000))
 INCLUSIVE_CC_DIS_SEED = int(config.get("INCLUSIVE_CC_DIS_SEED", config.get("BENCHMARK_RNG_SEED", 1)))
 INCLUSIVE_CC_DIS_RIVET = "sim_output/inclusive_cc_dis/rivet"
-INCLUSIVE_CC_DIS_GENERATORS = ["pythia8", "sherpa", "herwig"]
+INCLUSIVE_CC_DIS_GENERATORS = ["pythia8", "sherpa", "herwig", "djangoh"]
 # the generators start below the fiducial range in Q2, so that events can migrate into the
 # Jacquet-Blondel fiducial range from below
 INCLUSIVE_CC_DIS_Q2_MARGIN = 0.5
@@ -255,6 +255,81 @@ python3 $script herwig --out DIS.out --read read.out --version "$(Herwig --versi
 """
 
 
+rule inclusive_cc_dis_djangoh:
+    """DJANGOH (HERACLES, LEPTO, JETSET): the charged-current Born cross section (GSW-PARAM: no
+    corrections; only the non-radiative channel) with the setup's LHAPDF set and an unpolarised
+    electron beam. The cuts (ICUT = 3) are on Q2, y and W of the neutrino, from the margin below the
+    fiducial lower edges. DJANGOH writes HepMC3 itself (code word HEPMC3; electron along +z), and only
+    the events that got a hadronic final state. Its random numbers start from a built-in seed."""
+    input:
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS_DONE,
+        script=f"{INCLUSIVE_CC_DIS_DIR}/scripts/sample_info.py",
+        nc=f"{INCLUSIVE_DIS_DIR}/scripts/djangoh_info.py",
+    output:
+        hepmc=temp("sim_output/inclusive_cc_dis/{CC_SETUP}/djangoh/events.hepmc"),
+        info="sim_output/inclusive_cc_dis/{CC_SETUP}/djangoh/sample.json",
+        card="sim_output/inclusive_cc_dis/{CC_SETUP}/djangoh/djangoh.in",
+    log:
+        "logs/inclusive_cc_dis/{CC_SETUP}/djangoh.log",
+    params:
+        dir="sim_output/inclusive_cc_dis/{CC_SETUP}/djangoh",
+        setup=inclusive_cc_dis_setup,
+        q2min=inclusive_cc_dis_q2min,
+        ymin=lambda w: INCLUSIVE_CC_DIS_Q2_MARGIN * INCLUSIVE_CC_DIS_SETUPS[w.CC_SETUP]["y"][0],
+        wmin=lambda w: (INCLUSIVE_CC_DIS_Q2_MARGIN * INCLUSIVE_CC_DIS_SETUPS[w.CC_SETUP]["w2"]) ** 0.5,
+        pdfsets=INCLUSIVE_CC_DIS_PDFSETS,
+        nevents=INCLUSIVE_CC_DIS_N_EVENTS,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+export LHAPDF_DATA_PATH=$PWD/{params.pdfsets}
+log=$PWD/{log}
+script=$PWD/{input.script}
+pdf=$(sed -n 's/^SetIndex: *//p' {params.pdfsets}/{params.setup[pdf]}/{params.setup[pdf]}.info)
+cat > {output.card} <<EOF
+OUTFILENAM
+djangoh
+TITLE
+{wildcards.CC_SETUP} charged current, born
+EL-BEAM
+ {params.setup[ebeam]} 0.0 -1
+PR-BEAM
+ {params.setup[hbeam]} 0.0
+GSW-PARAM
+ 2 0 0 0 0 0 0 0 0 0 0
+KINEM-CUTS
+ 3 1.0D-5 1.0D0 {params.ymin} 1.0D0 {params.q2min} 1.0D8 {params.wmin}
+EGAM-MIN
+ 0.0
+INT-OPT-NC
+ 0 0 0 0 0 0 0 0 0
+INT-OPT-CC
+ 1 0 0 0
+INT-POINTS
+ 50000
+SAM-OPT-NC
+ 0 0 0 0 0 0 0 0 0
+SAM-OPT-CC
+ 1 0 0 0
+STRUCTFUNC
+ 0 2 $pdf
+FLONG
+ 0 0.01 0.03
+RNDM-SEEDS
+ 0 0
+HEPMC3
+ 1 0
+START
+ {params.nevents}
+CONTINUE
+EOF
+cd {params.dir}
+rm -f djangoh_out.dat djangoh_evt.dat djangoh_rnd.dat djangoh_smp.dat djangoh.hepmc3 events.hepmc
+djangoh < djangoh.in > $log 2>&1
+mv djangoh.hepmc3 events.hepmc
+python3 $script djangoh --out djangoh_out.dat --output sample.json >> $log 2>&1
+"""
+
+
 rule inclusive_cc_dis_rivet_build:
     input:
         source=f"{INCLUSIVE_CC_DIS_DIR}/rivet/MC_EIC_CCDIS.cc",
@@ -378,6 +453,7 @@ rule inclusive_cc_dis_versions:
   echo "Pythia: $(pythia8-config --version 2>/dev/null || echo unknown)"
   echo "Sherpa: $(Sherpa --version 2>&1 | tail -n 1)"
   echo "Herwig: $(ls -d "$(dirname "$(realpath "$(command -v Herwig)")")/.." | xargs realpath | xargs basename)"
+  echo "DJANGOH: $(basename "$(dirname "$(dirname "$(realpath "$(command -v djangoh)")")")")"
   echo "LHAPDF: $(lhapdf-config --version)"
   echo "Reference: benchmarks/inclusive_cc_dis/scripts/cc_reference.py, numpy $(python3 -c 'import numpy; print(numpy.__version__)')"
   echo "Rivet: $(rivet --version 2>&1 | head -n 1)"

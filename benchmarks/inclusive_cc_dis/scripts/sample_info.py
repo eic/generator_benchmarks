@@ -6,6 +6,7 @@ parameters its matrix element used, which the reference calculation takes (cc_re
   sample_info.py pythia8 --info info.json --log pythia8.log --output sample.json
   sample_info.py sherpa  --log sherpa.log --events N --output sample.json
   sample_info.py herwig  --out DIS.out --read read.out --version "Herwig 7.3.0" --events N --output sample.json
+  sample_info.py djangoh --out djangoh_out.dat --output sample.json
 
 parameters: coupling "gf" with gf [GeV^-2], or "alpha" with alpha (a number or "running") and sin2w;
 mw [GeV]; ckm = |V_ud|, |V_us|, |V_ub|, |V_cd|, |V_cs|, |V_cb|.
@@ -15,6 +16,15 @@ import cmath
 import json
 import math
 import re
+import sys
+from pathlib import Path
+
+# DJANGOH's output is read as in the neutral-current benchmark
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "inclusive_dis" / "scripts"))
+import djangoh_info  # noqa: E402
+
+# DJANGOH takes the muon decay constant as input (GSW-PARAM, LPARIN(1) = 2) and does not print its value
+G_MU = 1.1663788e-5             # GeV^-2
 
 
 def pythia8(args):
@@ -81,19 +91,41 @@ def herwig(args):
             "parameters": {"coupling": "gf", "gf": gf, "mw": mw, "ckm": ckm}}
 
 
+def djangoh(args):
+    """DJANGOH at Born level (GSW-PARAM with LPARIN(2) = 0) and G_mu as input (LPARIN(1) = 2): the cross
+    section of the written events, and for the reference the Fermi constant with the W mass DJANGOH
+    prints (it derives M_W from G_mu and M_Z). Its integrated Born cross section is that of the Fermi
+    constant to 0.4 % (README.md), not that of pi alpha / (sqrt(2) sin^2(theta_W) M_W^2) with alpha(0)
+    and its on-shell sin^2(theta_W), which is 6 % lower. No quark mixing: u, c and the antiquarks of d, s
+    with unit weight."""
+    with open(args.out, errors="replace") as f:
+        run = djangoh_info.parse(f.read())
+    lpar = run["parameters"]["lpar"]
+    if lpar[2] != 0 or lpar[4] != 2:
+        raise SystemExit("djangoh: sample_info.py knows the coupling of the Born term with G_mu fixed only "
+                         f"(LPAR(2) = 0, LPAR(4) = 2), not LPAR(2) = {lpar[2]}, LPAR(4) = {lpar[4]}")
+    mw, mz = run["parameters"]["m_w"], run["parameters"]["m_z"]
+    return {"generator": "djangoh", "version": run["version"],
+            "cross_section_pb": 1e3 * run["cross_section_nb"], "cross_section_error_pb": 1e3 * run["cross_section_error_nb"],
+            "cross_section_integrated_pb": 1e3 * run["cross_section_integrated_nb"],
+            "events": run["events"], "rejected_fraction": run["rejected_fraction"],
+            "parameters": {"coupling": "gf", "gf": G_MU, "mw": mw, "ckm": [1, 0, 0, 0, 1, 0]},
+            "djangoh": {"m_z": mz, "sin2w": 1 - (mw / mz) ** 2, "cuts": run["parameters"]["cuts"]}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("generator", choices=("pythia8", "sherpa", "herwig"))
+    parser.add_argument("generator", choices=("pythia8", "sherpa", "herwig", "djangoh"))
     parser.add_argument("--info", help="pythia8: info.json of the driver")
     parser.add_argument("--log", help="pythia8, sherpa: the generator's log")
-    parser.add_argument("--out", help="herwig: DIS.out")
+    parser.add_argument("--out", help="herwig: DIS.out; djangoh: djangoh_out.dat")
     parser.add_argument("--read", help="herwig: output of `Herwig read`")
     parser.add_argument("--version", default="unknown", help="herwig: first line of `Herwig --version`")
     parser.add_argument("--events", type=int, help="sherpa, herwig: events written")
     parser.add_argument("--note", action="append", default=[], help="KEY=VALUE to store with the sample")
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
-    sample = {"pythia8": pythia8, "sherpa": sherpa, "herwig": herwig}[args.generator](args)
+    sample = {"pythia8": pythia8, "sherpa": sherpa, "herwig": herwig, "djangoh": djangoh}[args.generator](args)
     sample.update(item.split("=", 1) for item in args.note)
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(sample, f, indent=1)

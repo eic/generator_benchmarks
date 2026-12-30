@@ -11,7 +11,7 @@ import json
 import sys
 from pathlib import Path
 
-LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7"}
+LABEL = {"pythia8": "Pythia 8", "sherpa": "Sherpa", "herwig": "Herwig 7", "djangoh": "DJANGOH"}
 
 
 def main():

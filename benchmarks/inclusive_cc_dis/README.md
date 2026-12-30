@@ -1,8 +1,9 @@
-# Inclusive charged-current DIS benchmark: Pythia 8, Herwig 7 and Sherpa vs a leading-order reference
+# Inclusive charged-current DIS benchmark: Pythia 8, Herwig 7, Sherpa and DJANGOH vs a leading-order reference
 
 Compares inclusive charged-current DIS, e⁻ p → ν X by W exchange, of
-[Pythia 8](https://pythia.org), [Herwig 7](https://herwig.hepforge.org) and
-[Sherpa](https://sherpa-team.gitlab.io) at leading order with a reference calculation: the
+[Pythia 8](https://pythia.org), [Herwig 7](https://herwig.hepforge.org),
+[Sherpa](https://sherpa-team.gitlab.io) and DJANGOH (HERACLES with LEPTO and JETSET, Born level) at
+leading order with a reference calculation: the
 quark-parton-model cross section integrated with the same LHAPDF set and each generator's own
 electroweak parameters. It is built on the neutral-current benchmark
 ([`inclusive_dis`](../inclusive_dis/README.md)), whose PDF sets, Pythia 8 driver, tolerances and
@@ -22,7 +23,8 @@ hadronic final state (Jacquet–Blondel).
 ```
 setups.yml ─┬─ Pythia 8  (ff2ff(t:W)) ──┐                          ┌─ sample_info.py ─ parameters ─┐
             ├─ Sherpa    (Amegic, LO) ──┼─ events ─ Rivet MC_EIC_CCDIS ─┐                          │
-            └─ Herwig 7  (MEDISCC, LO) ─┘                               ├─ cc_compare.py ─ report.md, tests.json
+            ├─ Herwig 7  (MEDISCC, LO) ─┤                               ├─ cc_compare.py ─ report.md, tests.json
+            └─ DJANGOH   (CC, Born) ────┘                               │
                cc_reference.py (per generator's parameters, and G_F) ───┘       └─ cc_summary.py ─ summary.md
 ```
 
@@ -33,9 +35,18 @@ setups.yml ─┬─ Pythia 8  (ff2ff(t:W)) ──┐                          �
 | `pythia8` | `WeakBosonExchange:ff2ff(t:W)`, shower as in Pythia's DIS examples | α(M_Z)/sin²θ_W | full | those of the neutral-current benchmark, but `alphaEMorder = -1` (finding 1) |
 | `sherpa` | `11 93 -> 12 93`, Amegic, default scale | G_F (`EW_SCHEME: Gmu`) | diagonal | no QED radiation, no multiple interactions |
 | `herwig` | `MEDISCC`, angular-ordered shower | G_F (`GMuScheme`) | full | no PDF for the electron beam (finding 2), no upper Q² limit |
+| `djangoh` | HERACLES charged current, non-radiative channel only (`INT-OPT-CC`, `SAM-OPT-CC` `1 0 0 0`; all neutral-current channels 0), LEPTO and JETSET for the hadronic final state | G_μ (`GSW-PARAM` `2 0 0 0 0 0 0 0 0 0 0`: G_μ fixed, no QED or weak corrections, no running α) | none in the cross section (finding 7) | electron beam polarisation 0 (`EL-BEAM` `E 0.0 -1`); `STRUCTFUNC` `0 2 <LHAPDF id>`; `FLONG` 0 |
 
 All use one LHAPDF set for the proton (`pdf` of the setup) and start at 0.5 times the lower Q² edge of
-the fiducial range. `scripts/sample_info.py` reads each generator's cross section, rejected events and
+the fiducial range. DJANGOH has no cut it imposes by itself beyond its card: `KINEM-CUTS` with ICUT = 3
+is given 0.5 times the lower edges of Q² and y and W > √(0.5 W²_min) of the neutrino (Q² > 50 GeV²,
+y > 0.005, W > 2.24 GeV), x from 10⁻⁵ to 1. Its random numbers start from a built-in seed (`RNDM-SEEDS`
+`0 0`; a run repeats exactly, `INCLUSIVE_CC_DIS_SEED` has no effect on it). It writes HepMC3 itself
+(code word `HEPMC3`, as in the neutral-current benchmark) and only events that got a hadronic final
+state; x and Q² at the W vertex and the struck quark come from the event attributes `dtrueX`,
+`dtrueQ2`, `dstruckparton` in place of `GenPdfInfo`. DJANGOH prints M_W = 80.4569 GeV (from G_μ and
+M_Z = 91.1876 GeV; on-shell sin²θ_W = 0.2215) and not G_μ itself: `sample_info.py` gives the
+reference G_μ = 1.1663788·10⁻⁵ GeV⁻² with that M_W, which is 1.0003 and 1.0006 of the G_F reference. `scripts/sample_info.py` reads each generator's cross section, rejected events and
 electroweak parameters (coupling, M_W, CKM) from its own output; `scripts/cc_reference.py` integrates
 the formula above with these parameters (five flavours, F_L = 0, scale Q², midpoint rule in
 (ln Q², ln y), binned as `rivet/binning.json`), and once with the Fermi constant, the PDG W mass and
@@ -50,7 +61,7 @@ scattered neutrino (Rivet analysis `MC_EIC_CCDIS`):
 | --- | --- | --- |
 | `<generator>_cross_section` | fiducial cross section / its reference | within 3 % of 1 |
 | `<generator>_shape` | the same in 5 groups of bins of each of log Q², log x, y: largest deviation | within 5 % of 1 |
-| `<generator>_neutrino_x` | part of the events whose neutrino x is more than 2 % from the parton momentum fraction recorded for the hard process (`GenPdfInfo`) | at most 5 % |
+| `<generator>_neutrino_x` | part of the events whose neutrino x is more than 2 % from the parton momentum fraction recorded for the hard process (`GenPdfInfo`; DJANGOH: event attributes) | at most 5 % |
 | `<generator>_neutrino_q2` | part of the events whose neutrino Q² is more than 2 % from the recorded scale squared | at most 1 % |
 | `<generator>_flavour` | parts of the cross section by incoming quark at the W vertex, and the part where the quark changes generation: largest difference from the reference | at most 0.01 |
 | `<generator>_rejected` | part of the hard-process events the generator did not write | at most 1 % |
@@ -64,7 +75,7 @@ within |η| < 4; y = Σ(E − p_z)/2E_e, Q² = p_T²/(1 − y), x = Q²/(s y)).
 
 ## Findings
 
-Container `eic_xl:nightly` (Pythia 8.316, Sherpa 3.0.5, Herwig 7.3.0, Rivet 4.1.5),
+Container `eic_xl:nightly` (Pythia 8.316, Sherpa 3.0.5, Herwig 7.3.0, DJANGOH 4.6.22, Rivet 4.1.5),
 NNPDF31_nnlo_as_0118_mc, 100000 events per sample, Q² > 100 GeV², 0.01 < y < 0.9:
 
 | setup | generator | σ fiducial [pb] | its reference [pb] | ratio | ratio to G_F reference | largest deviation in bins | x shifted | Q² shifted | rejected | σ(JB) / σ(ν) |
@@ -72,13 +83,16 @@ NNPDF31_nnlo_as_0118_mc, 100000 events per sample, Q² > 100 GeV², 0.01 < y < 0
 | `ep_10x100` | Pythia 8 | 4.847 ± 0.018 | 4.859 | 0.998 ± 0.004 | 0.991 | −1.7 % | 0.7 % | 0.4 % | 0 | 0.997 |
 | | Sherpa | 4.709 ± 0.017 | 4.892 | 0.963 ± 0.004 | 0.963 | −7.0 % (x < 0.13) | 0 | 0 | 4.9 % | 0.999 |
 | | Herwig 7 | 4.849 ± 0.018 | 4.892 | 0.991 ± 0.004 | 0.991 | −2.0 % | 0.4 % | 0.3 % | 0.8 % | 0.996 |
+| | DJANGOH | 4.913 ± 0.018 | 4.893 | 1.004 ± 0.004 | 1.004 | +1.8 % | 0 | 0 | 0.003 % | 0.996 |
 | `ep_18x275` | Pythia 8 | 22.81 ± 0.08 | 22.80 | 1.001 ± 0.003 | 0.994 | +1.4 % | 1.0 % | 0.4 % | 0 | 0.997 |
 | | Sherpa | 16.85 ± 0.06 | 22.95 | 0.734 ± 0.003 | 0.734 | −51.8 % (x > 0.32) | 0 | 0 | 28.1 % | 0.999 |
 | | Herwig 7 | 22.87 ± 0.08 | 22.95 | 0.996 ± 0.003 | 0.996 | −2.2 % | 0.5 % | 0.3 % | 0.5 % | 0.991 |
+| | DJANGOH | 23.04 ± 0.08 | 22.97 | 1.003 ± 0.003 | 1.004 | +1.8 % | 0 | 0 | 0 | 0.998 |
 
-G_F reference: 4.892 pb (10×100), 22.95 pb (18×275). 36 of 44 checks pass; all 8 failures are
-Sherpa's (`cross_section`, `shape`, `flavour`, `rejected` in both setups), so the benchmark result is
-**fail** until item 3 is resolved.
+G_F reference: 4.892 pb (10×100), 22.95 pb (18×275). 46 of 58 checks pass (36 of 44 without DJANGOH,
+whose addition changes no number of the other generators). The 12 failures: Sherpa's `cross_section`,
+`shape`, `flavour`, `rejected` in both setups (item 3), DJANGOH's `flavour` and `momentum` in both
+setups (items 7, 8). The benchmark result is **fail** until these are resolved.
 
 Numbers marked † are from separate runs of 5000 to 20000 events at 18×275 GeV with Q² > 90 GeV²,
 not from the benchmark's samples.
@@ -129,9 +143,38 @@ not from the benchmark's samples.
    the neutrino's, 97.5 to 99.2 % of the events are in both fiducial ranges, ⟨y_JB/y⟩ is 0.995 to
    0.998 and ⟨Q²_JB/Q²⟩ 0.989 to 0.997. The generators agree on this to 1 %; mean charged
    multiplicities at 18×275 GeV are 13.9 (Pythia 8), 14.5 (Herwig 7), 12.7 (Sherpa, biased sample).
-6. **Four-momentum** is conserved in every event of the three generators.
+6. **Four-momentum** is conserved in every event of Pythia 8, Herwig 7 and Sherpa.
+7. **DJANGOH at Born level agrees with the reference**: 1.004 ± 0.004 and 1.003 ± 0.003 in the fiducial
+   range, within 1.8 % in every group of bins, and the neutrino's x and Q² are those recorded for the W
+   vertex in every event; 3 of 100000 events (10×100) and none (18×275) are not written. HERACLES'
+   own integral in the generation cuts is 6.445 pb and 26.709 pb, 1.0040 and 1.0044 of the reference
+   with G_μ and DJANGOH's M_W integrated in the same cuts (the neutral current agrees to 0.1 % and
+   0.02 % in the same comparison). With α(0) and its on-shell sin²θ_W, G = πα/(√2 sin²θ_W M_W²), the
+   reference would be 0.940 of that, which DJANGOH excludes: its Born term is normalised with G_μ.
+   **Its `flavour` check fails**: the quark changes generation in 5.1 % and 6.0 % of the cross
+   section (reference without mixing: 0). In LEPTO's quark-parton-model events u → s is
+   5.0 ± 0.2 %† of u → d, s: LEPTO gives the outgoing quark with quark mixing, which HERACLES'
+   cross section does not have (no difference in the cross section, by unitarity). The struck quark
+   is LEPTO's, after its first-order matrix elements: at 18×275 GeV u is 0.856 of the cross section
+   against 0.880 in the reference, the sea quarks correspondingly more. The outgoing quark is read
+   from an incomplete record (the W has no end vertex; the nearest quark of the right charge below
+   the proton's vertex is taken), which is unambiguous only in the quark-parton-model events.
+8. **DJANGOH's event record does not conserve four-momentum** to 10⁻⁴ √s in 6.3 % (10×100) and 1.6 %
+   (18×275) of the fiducial cross section, as in the neutral-current benchmark (its finding 7). In a
+   sample of 20000 events at 18×275 GeV†, 120 are off by more than 0.1 GeV and 7 by more than 1 GeV,
+   ΔE and Δp_z of opposite sign. Jacquet–Blondel is not visibly affected (σ(JB)/σ(ν) 0.996, 0.998;
+   ⟨y_JB/y⟩ 0.996, 0.995). Mean charged multiplicity at 18×275 GeV: 15.5.
+
+Not tested for DJANGOH: QED radiation and electroweak corrections in the charged current (the
+neutral-current benchmark has a radiative sample for information; none here), a polarised electron
+beam, e⁺, other PDF sets, a different seed, LEPTO's and JETSET's settings (all defaults), and which
+quark-mixing values LEPTO uses.
 
 Not established:
+
+- the 0.4 % between HERACLES' charged-current integral and the reference in the same cuts (G_μ is not
+  printed; the value given to the reference is the current one).
+- where DJANGOH's record loses four-momentum.
 
 - what in `ShiftMassesDIS` fails. The failures do not follow one kinematic boundary and occur for
   massless quarks too; the rescaling of the outgoing quark at the end of the shift comes out different
@@ -152,12 +195,12 @@ snakemake --cores 1 inclusive_cc_dis_check                              # non-ze
 | --- | --- | --- |
 | `INCLUSIVE_CC_DIS_SETUPS` | `ci` | `ci`, `all`, or a comma-separated list of setups |
 | `INCLUSIVE_CC_DIS_N_EVENTS` | 100000 | events per sample |
-| `INCLUSIVE_CC_DIS_SEED` | `BENCHMARK_RNG_SEED` or 1 | random seed |
+| `INCLUSIVE_CC_DIS_SEED` | `BENCHMARK_RNG_SEED` or 1 | random seed (not DJANGOH's) |
 | `INCLUSIVE_CC_DIS_REFERENCE_POINTS` | 1000 | grid points per dimension of the reference |
 | `INCLUSIVE_CC_DIS_PYTHIA8_ALPHAEM` | -1 | `SigmaProcess:alphaEMorder`: -1 α(M_Z), 0 α(0), 1 running (finding 1) |
 | `INCLUSIVE_CC_DIS_HERWIG_LEPTON_PDF` | `none` | `default` keeps Herwig's PDF for the electron beam (finding 2) |
 
-A full run takes 7 minutes on 4 cores. The top-level `Snakefile` has to include the neutral-current
+A full run takes 13 minutes on 4 cores. The top-level `Snakefile` has to include the neutral-current
 benchmark's Snakefile before this one.
 
 ## Outputs
