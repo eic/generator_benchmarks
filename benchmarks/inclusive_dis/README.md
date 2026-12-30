@@ -31,8 +31,9 @@ setups.yml ─┬─ Pythia 8  (pythia8/dis.cc) ─────────┐
 
 All use one LHAPDF set for the proton (`pdf` of the setup), no QED radiation from the lepton, and
 start at 0.9 times the lower Q² edge of the fiducial range. `scripts/pdfsets.sh` collects the sets:
-the setup's and the two Herwig loads at start-up (CT14lo, CT14nlo), from `LHAPDF_DATA_PATH`, from the
-set Sherpa ships, or by download from lhapdfsets.web.cern.ch.
+the setup's and the two Herwig loads at start-up (CT14lo, CT14nlo), from `LHAPDF_DATA_PATH` or from the
+set Sherpa ships. All three are in `eic_xl` (CT14 since eic/containers#682); nothing is downloaded, and
+a set that is missing stops the benchmark with a message.
 
 The reference (`scripts/dis_reference.py`) has F₂ and xF₃ of the quark-parton model with photon and Z
 exchange, five massless flavours, F_L = 0, scale Q², and α either fixed at α(0) or running as in
