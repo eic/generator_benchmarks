@@ -1,11 +1,12 @@
 # Exclusive lepton-pair benchmark: e p -> e' p' l+ l- (timelike Compton scattering and Bethe-Heitler)
-# in EpIC, against a reference calculation of the Bethe-Heitler process.
+# in EpIC, against lAger and a reference calculation of the Bethe-Heitler process.
 #
-# For every setup of setups.yml (beam energies, pair, fiducial range) six samples are generated,
+# For every setup of setups.yml (beam energies, pair, fiducial range) seven samples are generated,
 #   epic_bh, epic_tcs, epic_all     EpIC's TCSGeneratorService: Bethe-Heitler, TCS, and their sum
 #   epic_angles                     EpIC's Bethe-Heitler in a window of the lepton angles
 #   reference_bh                    scripts/bh_pairs.py: Bethe-Heitler from Dirac traces, with the lepton mass
 #   reference_massless              the same without the lepton mass in the cross section (as EpIC)
+#   lager_bh                        lAger's Bethe-Heitler pair model, e+ e- pairs
 # without radiative corrections. Each goes through the Rivet analysis MC_EIC_TCS (rivet/), which finds
 # the kinematics from the final state, applies the fiducial range and fills the cross sections;
 # compare.py reads only its YODA files.
@@ -33,9 +34,13 @@ EXCLUSIVE_TCS_RIVET = "sim_output/exclusive_tcs/rivet"
 EXCLUSIVE_TCS_LEPTON = {"mu": {"epic": "mu-", "pdg": 13}}
 # subprocess_type of EpIC
 EXCLUSIVE_TCS_PROCESS = {"bh": "BH", "tcs": "TCS", "all": "ALL", "angles": "BH"}
-EXCLUSIVE_TCS_SAMPLES = [f"epic_{process}" for process in EXCLUSIVE_TCS_PROCESS] + ["reference_bh", "reference_massless"]
+EXCLUSIVE_TCS_SAMPLES = [f"epic_{process}" for process in EXCLUSIVE_TCS_PROCESS] + ["reference_bh", "reference_massless", "lager_bh"]
 # window of the lepton angles of the sample epic_angles: theta from the setup's lower edge to pi/2, and phi
 EXCLUSIVE_TCS_PHI_WINDOW = (0.5, 1.5)
+# lAger finds about one event in six in the fiducial range (scripts/lager_config.py): events per event of
+# the other samples, and the runs they are split into to use several cores
+EXCLUSIVE_TCS_LAGER_FACTOR = 4
+EXCLUSIVE_TCS_LAGER_RUNS = 4
 # smallest distance [rad] of the fiducial range in theta from the collinear directions
 EXCLUSIVE_TCS_COLLINEAR_MARGIN = 0.05
 
@@ -100,6 +105,7 @@ wildcard_constraints:
     SETUP="|".join(re.escape(k) for k in EXCLUSIVE_TCS_SETUPS),
     PROCESS="|".join(EXCLUSIVE_TCS_PROCESS),
     REFERENCE="bh|massless",
+    RUN="[0-9]+",
     SAMPLE="|".join(EXCLUSIVE_TCS_SAMPLES),
 
 
@@ -258,6 +264,74 @@ python3 {input.script} --ebeam {params.setup[ebeam]} --hbeam {params.setup[hbeam
 """
 
 
+rule exclusive_tcs_lager_config:
+    """lAger's configuration for a setup, with the maximum its accept-reject step needs."""
+    input:
+        script=f"{EXCLUSIVE_TCS_DIR}/scripts/lager_config.py",
+        formula=f"{EXCLUSIVE_TCS_DIR}/scripts/bh_pairs.py",
+    output:
+        config="sim_output/exclusive_tcs/{SETUP}/lager_bh/lager.json",
+        maximum="sim_output/exclusive_tcs/{SETUP}/lager_bh/maximum.json",
+    log:
+        "logs/exclusive_tcs/{SETUP}/lager_config.log",
+    params:
+        setup=lambda w: EXCLUSIVE_TCS_SETUPS[w.SETUP],
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --ebeam {params.setup[ebeam]} --hbeam {params.setup[hbeam]} \
+  --y {params.setup[y][0]} {params.setup[y][1]} --q2 {params.setup[q2][0]} {params.setup[q2][1]} \
+  --t {params.setup[t][0]} {params.setup[t][1]} --mll2 {params.setup[mll2][0]} {params.setup[mll2][1]} \
+  --theta {params.setup[theta][0]} {params.setup[theta][1]} \
+  --output {output.config} --info {output.maximum} > {log} 2>&1
+"""
+
+
+rule exclusive_tcs_lager_run:
+    """One run of lAger's oleksii_jpsi_bh. Its log has a warning for every point above the maximum,
+    which is intended (scripts/lager_config.py); they are counted, not copied, to logs/."""
+    input:
+        config="sim_output/exclusive_tcs/{SETUP}/lager_bh/lager.json",
+    output:
+        dir=temp(directory("sim_output/exclusive_tcs/{SETUP}/lager_bh/run{RUN}")),
+    log:
+        "logs/exclusive_tcs/{SETUP}/lager_bh_{RUN}.log",
+    params:
+        nevents=math.ceil(EXCLUSIVE_TCS_LAGER_FACTOR * EXCLUSIVE_TCS_N_EVENTS / EXCLUSIVE_TCS_LAGER_RUNS),
+        # the run number is the seed; 0 would be a random one
+        run=lambda w: EXCLUSIVE_TCS_SEED * EXCLUSIVE_TCS_LAGER_RUNS + int(w.RUN) + 1,
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+mkdir -p {output.dir}
+status=0
+lager -c {input.config} -r {params.run} -e {params.nevents} -o {output.dir} > {log} 2>&1 || status=$?
+cat {output.dir}/*.log 2>/dev/null | grep -v ', warning\\]' >> {log} || true
+echo "points above the maximum: $(cat {output.dir}/*.log 2>/dev/null | grep -c 'Cross section maximum exceeded')" >> {log}
+if [ $status -ne 0 ]; then
+  tail -n 50 {log}
+  echo "lager stopped with exit status $status; a segmentation fault (139) at start-up means a container without eic/eic-spack#1167"
+  exit 1
+fi
+"""
+
+
+rule exclusive_tcs_lager:
+    """The runs of lAger merged into one sample. lAger makes e+ e- pairs only and always adds the J/psi
+    amplitude, which is small below the J/psi (README.md)."""
+    input:
+        runs=expand("sim_output/exclusive_tcs/{{SETUP}}/lager_bh/run{RUN}", RUN=range(EXCLUSIVE_TCS_LAGER_RUNS)),
+        maximum="sim_output/exclusive_tcs/{SETUP}/lager_bh/maximum.json",
+        script=f"{EXCLUSIVE_TCS_DIR}/scripts/lager_merge.py",
+    output:
+        hepmc=temp("sim_output/exclusive_tcs/{SETUP}/lager_bh/events.hepmc"),
+        info="sim_output/exclusive_tcs/{SETUP}/lager_bh/sample.json",
+    log:
+        "logs/exclusive_tcs/{SETUP}/lager_merge.log",
+    singularity: EIC_SINGULARITY_CONTAINER
+    shell: """
+python3 {input.script} --runs {input.runs} --maximum {input.maximum} --events {output.hepmc} --info {output.info} > {log} 2>&1
+"""
+
+
 rule exclusive_tcs_rivet_build:
     input:
         source=f"{EXCLUSIVE_TCS_DIR}/rivet/MC_EIC_TCS.cc",
@@ -279,8 +353,8 @@ cp {input.source} {input.info} {input.plot} {params.dir}/
 
 
 rule exclusive_tcs_rivet:
-    """A sample through the Rivet analysis, in the range it was generated in, normalised to the cross
-    section the generator integrated."""
+    """A sample through the Rivet analysis, in the range it was generated in (lAger, which samples a larger
+    one: in the setup's range), normalised to the cross section the generator integrated."""
     input:
         hepmc="sim_output/exclusive_tcs/{SETUP}/{SAMPLE}/events.hepmc",
         info="sim_output/exclusive_tcs/{SETUP}/{SAMPLE}/sample.json",
@@ -316,7 +390,7 @@ rule exclusive_tcs_plots:
         curves=lambda w: " ".join(
             f"results/exclusive_tcs/{w.SETUP}/{sample}.yoda:'Title={title}'"
             for sample, title in (("epic_bh", "EpIC BH"), ("epic_tcs", "EpIC TCS"), ("epic_all", "EpIC sum"),
-                                  ("reference_bh", "reference BH"), ("reference_massless", "reference BH, massless"))),
+                                  ("reference_bh", "reference BH"), ("reference_massless", "reference BH, massless"), ("lager_bh", "lAger BH"))),
     singularity: EIC_SINGULARITY_CONTAINER
     shell: """
 RIVET_ANALYSIS_PATH=$PWD/{params.rivet} rivet-mkhtml --no-ratio -o {output} {params.curves} > {log} 2>&1
@@ -351,6 +425,7 @@ rule exclusive_tcs_versions:
     shell: """
 {{
   echo "EpIC: $(cat "$(dirname "$(command -v epic)")/../share/epic/data/version.txt" 2>/dev/null || echo unknown) ($(command -v epic))"
+  echo "lAger: $(lager --help 2>&1 | sed -n 's/^ *Version: *//p' | head -n 1) ($(command -v lager))"
   echo "Reference: benchmarks/exclusive_tcs/scripts/bh_pairs.py, numpy $(python3 -c 'import numpy; print(numpy.__version__)')"
   echo "Rivet: $(rivet --version 2>&1 | head -n 1)"
   head -n 3 /etc/jug_info 2>/dev/null || true

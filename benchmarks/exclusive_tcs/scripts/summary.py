@@ -14,12 +14,16 @@ from pathlib import Path
 COLUMNS = [  # header, test name without the exclusive_tcs_<setup>_ prefix
     ("BH, EpIC / reference (massless)", "bh_formula"),
     ("BH, EpIC / reference", "bh_cross_section"),
-    ("BH in bins of Q′², |t|, y, Q², θ, φ: largest deviation", "bh_shape"),
+    ("BH, lAger / reference (massless)", "lager_bh_cross_section"),
+    ("EpIC BH in bins of Q′², |t|, y, Q², θ, φ: largest deviation", "bh_shape"),
+    ("lAger BH in bins: largest deviation", "lager_bh_shape"),
     ("events at the lepton angles asked for", "epic_lepton_angles"),
-    ("proton azimuth from the electron plane: largest deviation", "bh_electron_plane"),
+    ("EpIC, proton azimuth from the electron plane: largest deviation", "bh_electron_plane"),
+    ("lAger, the same", "lager_bh_electron_plane"),
     ("(sum − BH − TCS) / sum", "epic_process_sum"),
 ]
-OWN = ["reference_formula", "epic_charge_symmetry", "reference_charge_symmetry", "epic_momentum", "reference_momentum",
+OWN = ["reference_formula", "epic_charge_symmetry", "reference_charge_symmetry", "lager_charge_symmetry", "epic_momentum",
+       "lager_momentum", "reference_momentum",
        "epic_fiducial", "reference_fiducial"]
 
 def cell(test):
