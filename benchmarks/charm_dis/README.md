@@ -44,6 +44,12 @@ times the lower Q² edge of the fiducial range; α is α(0) in Pythia 8 and Sher
 and Pythia 6. `setups.yml` names the inclusive setup (beams, fiducial range, `pdf`) and adds
 `pdf_ffns` and m_c.
 
+**One download.** The container has the sets of the inclusive benchmark, but not the three-flavour
+set (NNPDF31_nnlo_pch_as_0118_nf_3). `scripts/ffns_pdfset.sh` (rule `charm_dis_pdfsets`) links it
+from the container if it is there and otherwise fetches member 0 and the `.info` file from
+lhapdfsets.web.cern.ch; nothing else in this benchmark or in the inclusive one is downloaded. With
+the set in the container the download is not reached.
+
 Configurations that could not be run are listed under [Not covered](#not-covered).
 
 ## Charm tag
