@@ -1,0 +1,16 @@
+Name: MC_EIC_DIS
+Summary: Inclusive neutral-current DIS at the EIC
+Status: UNVALIDATED
+Authors:
+ - ePIC generator benchmarks
+Beams: [[e-, p+], [p+, e-], [e+, p+], [p+, e+]]
+Description:
+  'Cross sections of $e p \to e^\prime X$ against $Q^2$, $x$, $y$ and $W$ from the scattered lepton (electron
+  method), in a fiducial range of $Q^2$, $y$ and $W^2$ set with options, with the scattered lepton''s and the
+  charged particles'' distributions and a check of four-momentum conservation. Cross sections in nb per bin.'
+Options:
+ - Q2MIN=*
+ - Q2MAX=*
+ - YMIN=*
+ - YMAX=*
+ - W2MIN=*
