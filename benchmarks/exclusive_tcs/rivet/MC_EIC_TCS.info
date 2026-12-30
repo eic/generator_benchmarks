@@ -1,0 +1,31 @@
+Name: MC_EIC_TCS
+Summary: Exclusive lepton pairs (timelike Compton scattering and Bethe-Heitler) at the EIC
+Status: UNVALIDATED
+Authors:
+ - ePIC generator benchmarks
+Beams: [[e-, p+], [e+, p+], [p+, e-], [p+, e+]]
+Options:
+ - Q2MIN=*
+ - Q2MAX=*
+ - YMIN=*
+ - YMAX=*
+ - TMIN=*
+ - TMAX=*
+ - MLL2MIN=*
+ - MLL2MAX=*
+ - THMIN=*
+ - THMAX=*
+ - PHIMIN=*
+ - PHIMAX=*
+Description:
+  'Cross sections of $e p \to e^\prime p^\prime \ell^+ \ell^-$ at small virtuality $Q^2$ of the exchanged
+  photon, against the squared pair mass $Q^{\prime 2}$, $|t|$, $y$, $Q^2$, $W$, and the angles $\theta$, $\phi$
+  of the $\ell^-$ in the rest frame of the pair ($z$ axis opposite to the scattered proton, $x$ axis along the
+  transverse momentum of the incoming proton, as Berger, Diehl and Pire, Eur. Phys. J. C23 (2002) 675), and
+  against laboratory quantities. The kinematics come from the final state only: the scattered beam lepton
+  (of several candidates the one with the smallest $Q^2$), the proton and the pair; $t$ is $(q - q^\prime)^2$.
+  Counters give the fiducial cross section, the part of it that violates four-momentum conservation, and
+  the sum of $\cos\phi$, which is odd under the exchange of $\ell^+$ and $\ell^-$ and so singles out the
+  interference of the two processes. All cross sections are in nb. The fiducial range is set with the
+  options Q2MIN, Q2MAX, TMIN, TMAX ($|t|$), MLL2MIN, MLL2MAX (GeV$^2$), YMIN, YMAX, THMIN, THMAX, PHIMIN,
+  PHIMAX (rad).'
